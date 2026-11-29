@@ -4,7 +4,7 @@
   const MODULE = {
     meta: {
       name: "ui_drawer_toggle",
-      version: "1.0.2",
+      version: "1.0.4",
       requires: new Array("addToolbarButton")
     },
 
@@ -39,7 +39,11 @@
         let sidebar = null;
         let workspace = null;
 
-        if (firstCanvas) {
+        // The host's control panel has a stable id; prefer it over guessing from the DOM.
+        const direct = document.getElementById("sidebar");
+        if (direct && direct.parentElement) { sidebar = direct; workspace = direct.parentElement; }
+
+        if (firstCanvas && !sidebar) {
           let node = firstCanvas.parentElement;
           while (node && node !== document.body) {
             const parent = node.parentElement;
@@ -68,9 +72,10 @@
       function initAccordions() {
         const { sidebar } = findPanels();
         if (!sidebar) return;
-        const cards = sidebar.querySelectorAll(".card, fieldset, section, div");
+        // Only the sidebar's own top-level sections count; nested divs must not shift the numbering.
+        const cards = Array.from(sidebar.children).filter(el => el.classList.contains("card") || /^(FIELDSET|SECTION)$/.test(el.tagName));
         cards.forEach((card, idx) => {
-          if (card.dataset.accordionReady || card.parentElement !== sidebar) return;
+          if (card.dataset.accordionReady) return;
           const header = card.querySelector(".card-title, h3, h4, legend, strong");
           if (!header || card.children.length < 2) return;
 

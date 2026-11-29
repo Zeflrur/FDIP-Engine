@@ -1,8 +1,8 @@
 # FDIP Engine
 
-**A zero-dependency, plugin-based engine for formula-driven layouts and packing (τ = 2π).**
+**A zero-dependency, plugin-based packing simulator for formula-driven (τ = 2π) circle layouts.**
 
-Pick a growth formula r(n), θ(n), sweep an offset across many viewports at once, and watch the layouts compete on packing efficiency (η) against the 90.69 % ideal. Layouts are currently built from circular units inside configurable containers; non-circular units and more general layouts are on the roadmap.
+Pick a growth formula `r(n)`, `θ(n)`, sweep an offset across many viewports at once, and watch the layouts compete on packing efficiency (η) against the 90.69 % ideal. Everything runs from the Python 3 standard library plus an HTML5 canvas in your browser: no pip, no npm, no build step. It is designed to run on a Steam Deck / SteamOS as well as ordinary desktops.
 
 > **Status: pre-release (v0.1).** It works and is being actively developed, but some behaviour is still being corrected. See [Known issues](#known-issues) and [ROADMAP.md](ROADMAP.md). Feedback and issues are welcome.
 
@@ -96,9 +96,9 @@ Paste your plugin into the Sandbox to validate it, then use **Push to FDIP Host*
 
 ## Known issues
 
-- Clumping at zero tolerance can leave overlapping circles, which also inflates the reported η (tracked as an expected-failure test, roadmap 1.2).
-- Viewports can stretch circles into ovals in some grid sizes (roadmap 1.1).
-- The dashed `R_theo` ring is looser than best-known packings at small N (roadmap 2.2).
+- Viewports can stretch circles into ovals (roadmap 1.1, next).
+- Replay zooms out to the dashed `R_theo` ring, which is looser than best-known packings at small N (roadmap 1.1 / 2.2).
+- Inward clumping only slides units straight toward the centre, so it will not rearrange a layout sideways to squeeze out more space.
 
 ## Acknowledgments & authorship
 

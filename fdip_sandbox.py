@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 HOST_PLUGIN_DIR = os.path.join(BASE_DIR, "plugins")
 SANDBOX_PLUGIN_DIR = os.path.join(BASE_DIR, "sandbox_plugins")
+VERSION = "0.2.0"
 
 # --- Local-only request guard -------------------------------------------------
 # These servers only ever talk to the page they serve on 127.0.0.1. Rejecting any
@@ -391,7 +392,7 @@ def main():
     with socketserver.TCPServer(("127.0.0.1", 0), SandboxHandler) as httpd:
         port = httpd.server_address[1]
         url = f"http://127.0.0.1:{port}"
-        print(f"FDIP Lite Sandbox running at {url}")
+        print(f"FDIP Lite Sandbox v{VERSION} running at {url}")
         if not os.environ.get("FDIP_NO_BROWSER"):
             threading.Timer(0.4, lambda: webbrowser.open(url)).start()
         try:

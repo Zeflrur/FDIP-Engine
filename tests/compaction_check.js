@@ -23,6 +23,9 @@ function hexDisc(rings, r) {
       pts.push({ x: 2 * r * (q + p / 2), y: 2 * r * (Math.sqrt(3) / 2) * p, r, gen: 0, step: pts.length });
     }
   }
+  // Like a real FDIP layout, unit 0 (the seed) sits at the centre.
+  pts.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+  pts.forEach((u, i) => { u.step = i; });
   return pts;
 }
 function phyllotaxis(n, r, spread) {
@@ -47,10 +50,13 @@ function worstOverlap(units) {
 }
 
 const out = {};
-for (const [name, units] of [["hex37_tangent", hexDisc(3, 10)], ["phyllotaxis60_loose", phyllotaxis(60, 10, 2.0)]]) {
+for (const [name, units] of [["hex37_tangent", hexDisc(3, 10)], ["phyllotaxis60_loose", phyllotaxis(60, 10, 2.0)], ["phyllotaxis400_loose", phyllotaxis(400, 10, 2.0)]]) {
   const s = { units, eta: 0.5, rEff: 0 };
+  const t0 = Date.now();
   sweepHook(s, [s]);
+  const ms = Date.now() - t0;
   const o = worstOverlap(s.units);
-  out[name] = { worstOverlapUnits: +o.worst.toFixed(4), worstOverlapPctOfR: +(o.worst / 10 * 100).toFixed(2), overlappingPairs: o.pairs, eta: +s.eta.toFixed(4) };
+  out[name] = { worstOverlapUnits: +o.worst.toFixed(5), worstOverlapPctOfR: +(o.worst / 10 * 100).toFixed(3), overlappingPairs: o.pairs,
+                eta: +s.eta.toFixed(4), ms, reverted: !!(s.compaction && s.compaction.reverted) };
 }
 console.log(JSON.stringify(out));

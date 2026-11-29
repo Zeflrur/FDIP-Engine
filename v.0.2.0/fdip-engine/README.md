@@ -1,0 +1,105 @@
+# FDIP Engine
+
+**A zero-dependency, plugin-based packing simulator for formula-driven (τ = 2π) circle layouts.**
+
+Pick a growth formula `r(n)`, `θ(n)`, sweep an offset across many viewports at once, and watch the layouts compete on packing efficiency (η) against the 90.69 % ideal. Everything runs from the Python 3 standard library plus an HTML5 canvas in your browser: no pip, no npm, no build step. It is designed to run on a Steam Deck / SteamOS as well as ordinary desktops.
+
+> **Status: pre-release (v0.1).** It works and is being actively developed, but some behaviour is still being corrected. See [Known issues](#known-issues) and [ROADMAP.md](ROADMAP.md). Feedback and issues are welcome.
+
+**Author & Maintainer:** Zeflrur
+**License:** MIT, see [LICENSE](LICENSE)
+
+## Features
+
+- **Multi-viewport sweeps:** sequential or concurrent, with live leader promotion (green border) and overtake tracking (red border).
+- **Formula engine:** editable `r(n)` / `θ(n)` expressions with presets; top-anchored tangent snapping or raw formula coordinates; bounded or unbounded mode; PNG/JPG silhouette tracing; Gen-1 interstitial step-down placement; hardware throttling presets.
+- **Results & analysis:** enlarged winner geometry, efficiency vs. ideal/median chart, slow-motion formula replay, blueprint storage/export and a head-to-head series benchmark.
+- **Signed tolerance & clumping:** overlap / tangent / clearance control plus an inward compaction pass.
+- **Plugin system:** drop a `.js` file in `./plugins/` (or hot-reload it) to add toolbars, formulas and analyses without touching the core.
+- **Lite Sandbox:** a test bench that validates a plugin against synthetic data before you promote it.
+- **Bundler:** bakes plugins into a single-file standalone build.
+- **Control Center launcher:** one window to start the host, sandbox, safe mode, the bundler and a headless sweep, with no terminal needed.
+
+## Quick start
+
+Requires **Python 3.8+**. Nothing to install.
+
+```bash
+git clone <this repository>
+cd <folder>
+python3 fdip_launcher.py        # opens the Control Center in your browser
+```
+
+or start a component directly:
+
+```bash
+python3 fdip_host.py            # simulator on http://127.0.0.1:8765  (optional: pass a port)
+python3 fdip_sandbox.py         # plugin test bench on a free port
+python3 bundle_fdip.py          # build single-file standalone releases
+python3 install_launcher.py     # create a desktop / app-menu shortcut (Linux/SteamOS, Windows, macOS)
+```
+
+`FDIP_SAFE_MODE=1 python3 fdip_host.py` starts the core simulator with all plugins disabled, which is useful if a plugin ever breaks the UI.
+
+## Project layout
+
+| Path | Purpose |
+|---|---|
+| `fdip_host.py` | Simulator + plugin host |
+| `fdip_sandbox.py` | Plugin validation sandbox |
+| `fdip_launcher.py`, `install_launcher.py` | Control Center and desktop shortcut installer |
+| `bundle_fdip.py` | Builds `fdip_standalone.py` / `fdip_host_V1.0N.py` (N = number of bundled plugins) and the sandbox equivalents |
+| `plugins/` | Host plugins (see the skeleton below) |
+| `sandbox_plugins/` | Upgrades for the sandbox itself |
+| `tests/` | `python3 -m unittest discover -s tests -v` |
+
+## Writing a plugin
+
+```javascript
+// @visualTitle: Example Feature
+// Plugin: example_feature.js - short description
+(function(FDIP) {
+  const MODULE = {
+    meta: { name: "example_feature", version: "1.0.0", requires: ["getLeader", "openPluginModal", "addCompletionAction"] },
+    validate(api) {
+      const missing = this.meta.requires.filter(fn => typeof api[fn] !== "function");
+      return { ok: missing.length === 0, missing };
+    },
+    dryRun(mock) {
+      const w = mock.getLeader();
+      return (w && w.units && w.units.length) ? { ok: true } : { ok: false, reason: "No leader units" };
+    },
+    mount(api) {
+      api.addCompletionAction("Run My Feature", () => {
+        const w = api.getLeader();
+        api.openPluginModal(`<h3>Winner</h3><p>η = ${(w.eta * 100).toFixed(2)}%</p>
+          <button onclick="FDIP.closePluginModal()">Close</button>`);
+      });
+    }
+  };
+  const api = FDIP || window.FDIP;
+  if (!api) return;
+  if (api.registerSkeleton) api.registerSkeleton(MODULE);
+  else if (MODULE.validate(api).ok) MODULE.mount(api);
+})(typeof FDIP !== "undefined" ? FDIP : window.FDIP);
+```
+
+Host API highlights: `getLeader`, `getSessions`, `getConfig`, `registerFormula`, `addToolbarButton`, `addCompletionAction`, `onSweepComplete`, `openPluginModal` / `closePluginModal`, `theoreticalMinRadius`. Re-registering a toolbar button with the same label replaces it, and `onSweepComplete(fn, key)` replaces a hook with the same key, so hot reloads never duplicate things.
+
+Paste your plugin into the Sandbox to validate it, then use **Push to FDIP Host**. Never write the literal string `window.FDIP` inside a *sandbox* upgrade (split it as `"window." + "FDIP"`), or the router will treat it as a host plugin.
+
+## Security notes
+
+- The servers listen on `127.0.0.1` only and reject requests whose `Host` or `Origin` isn't local, so other websites open in your browser cannot install plugins or start processes.
+- **Plugins are JavaScript that runs inside the app page with full access to it.** The sandbox is a *validation bench*, not a security boundary. Only install plugins you trust or have read.
+- See [SECURITY.md](SECURITY.md) for how to report problems.
+
+## Known issues
+
+- Viewports can stretch circles into ovals (roadmap 1.1, next).
+- Replay zooms out to the dashed `R_theo` ring, which is looser than best-known packings at small N (roadmap 1.1 / 2.2).
+- Inward clumping only slides units straight toward the centre, so it will not rearrange a layout sideways to squeeze out more space.
+
+## Acknowledgments & authorship
+
+Core geometric framework (FDIP / τ = 2π), system architecture, and feature specifications designed by **Zeflrur**. Code scaffolding and iterative modular implementation assisted by **Gemini (Google AI)** (Session Ref. FDIP-SANDBOX-PIPELINE-TAU) and **Claude (Anthropic)**. These AI systems were used as development tools; they are credited here for transparency and are not authors, owners or licensors of this project.

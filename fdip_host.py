@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 
 PLUGIN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plugins")
 # Safe mode (set by the launcher): serve the core simulator with no plugins.
+VERSION = "0.2.0"
 SAFE_MODE = bool(os.environ.get("FDIP_SAFE_MODE"))
 
 # --- Local-only request guard -------------------------------------------------
@@ -1056,18 +1057,27 @@ class ModularHandler(http.server.BaseHTTPRequestHandler):
 
 def main():
     os.makedirs(PLUGIN_DIR, exist_ok=True)
-    port = 8765
+    port, explicit = 8765, False
     if len(sys.argv) > 1 and sys.argv[1].isdigit():
-        port = int(sys.argv[1])
+        port, explicit = int(sys.argv[1]), True
 
-    with socketserver.TCPServer(("127.0.0.1", port), ModularHandler) as httpd:
+    try:
+        httpd = socketserver.TCPServer(("127.0.0.1", port), ModularHandler)
+    except OSError:
+        if explicit:
+            raise
+        # Default port is busy (e.g. another host is already running): use any free port.
+        httpd = socketserver.TCPServer(("127.0.0.1", 0), ModularHandler)
+
+    with httpd:
+        port = httpd.server_address[1]
         url = f"http://127.0.0.1:{port}"
-        print(f"FDIP Modular Host running at {url}")
+        print(f"FDIP Modular Host v{VERSION} running at {url}")
         print(f"Plugin directory: {PLUGIN_DIR}")
         if SAFE_MODE:
             print("SAFE MODE: plugins are disabled.")
         if not os.environ.get("FDIP_NO_BROWSER"):
-          threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+            threading.Timer(0.6, lambda: webbrowser.open(url)).start()
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

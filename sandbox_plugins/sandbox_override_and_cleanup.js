@@ -1,6 +1,9 @@
 // @visualTitle: Sandbox Override And Cleanup
 // Sandbox Upgrade: sandbox_override_and_cleanup.js
 (function(SANDBOX) {
+  // Plugins load alphabetically and this one needs buttons that unified_sandbox_ui creates later,
+  // so it retries until they exist instead of silently giving up.
+  function init() {
   const oldOverride = document.getElementById("forceSbOverrideBtn");
   if (oldOverride) oldOverride.remove();
 
@@ -9,7 +12,7 @@
   const promoteSbBtn = document.getElementById("promoteSandboxBtn");
   const pushFdipBtn = document.getElementById("pushFdipHostBtn");
   const testBtn = document.getElementById("testBtn");
-  if (!editor || !report || !promoteSbBtn || !pushFdipBtn || !testBtn) return;
+  if (!editor || !report || !promoteSbBtn || !pushFdipBtn || !testBtn) return false;
 
   // 1. Add Force Sandbox Override button beside the target buttons
   const overrideBtn = document.createElement("button");
@@ -201,4 +204,13 @@
       };
     });
   });
+  return true;
+  }
+
+  if (!init()) {
+    let tries = 0;
+    const timer = setInterval(function() {
+      if (init() || ++tries > 50) clearInterval(timer);
+    }, 100);
+  }
 })(window.SANDBOX);

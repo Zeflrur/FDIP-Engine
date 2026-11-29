@@ -23,6 +23,7 @@ from urllib.parse import urlparse
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PYTHON_EXE = sys.executable
+VERSION = "0.2.0"
 
 # --- Local-only request guard -------------------------------------------------
 # These servers only ever talk to the page they serve on 127.0.0.1. Rejecting any
@@ -124,6 +125,11 @@ def start_managed_app(key, script_name, extra_env=None):
             break
         time.sleep(0.1)
 
+    if not info["url"]:
+        if proc.poll() is not None:
+            tail = "\n".join(info["logs"][-6:]) or "no output"
+            return {"ok": False, "error": f"{script_name} exited during startup:\n{tail}"}
+        return {"ok": False, "error": f"{script_name} is still starting; press Launch again in a moment."}
     return {"ok": True, "status": "started", "url": info["url"]}
 
 def stop_managed_app(key):
@@ -169,6 +175,7 @@ def get_workspace_status():
 
     return {
         "python": sys.version.split()[0],
+        "version": VERSION,
         "base_dir": BASE_DIR,
         "host_plugins": count_js("plugins"),
         "sandbox_plugins": count_js("sandbox_plugins"),
@@ -310,7 +317,7 @@ async function apiPost(endpoint, payload) {
       setConsole(`Launching ${targetScript}...`, "#86efac");
       const out = await apiPost("/api/start", { key: "host", script: targetScript, safe: false });
       if (!out.ok) return setConsole("ERROR: " + out.error, "#fca5a5");
-      if (typeof focusOrOpenTab === "function") focusOrOpenTab("fdip_host_tab", out.url);
+      if (typeof focusOrOpenTab === "function") focusOrOpenTab("fdip_host_tab", out.url, out.status === "started");
       else if (out.status === "already_running" && out.url) window.open(out.url, "_blank");
       refreshStatus();
     };
@@ -323,7 +330,7 @@ async function apiPost(endpoint, payload) {
       setConsole(`Launching ${targetScript} in Safe Mode (Core Only)...`, "#fde68a");
       const out = await apiPost("/api/start", { key: "host", script: targetScript, safe: true });
       if (!out.ok) return setConsole("ERROR: " + out.error, "#fca5a5");
-      if (typeof focusOrOpenTab === "function") focusOrOpenTab("fdip_host_tab", out.url);
+      if (typeof focusOrOpenTab === "function") focusOrOpenTab("fdip_host_tab", out.url, out.status === "started");
       else if (out.status === "already_running" && out.url) window.open(out.url, "_blank");
       refreshStatus();
     };
@@ -335,7 +342,7 @@ async function apiPost(endpoint, payload) {
       setConsole(`Launching ${targetScript}...`, "#7dd3fc");
       const out = await apiPost("/api/start", { key: "sandbox", script: targetScript, safe: false });
       if (!out.ok) return setConsole("ERROR: " + out.error, "#fca5a5");
-      if (typeof focusOrOpenTab === "function") focusOrOpenTab("fdip_sandbox_tab", out.url);
+      if (typeof focusOrOpenTab === "function") focusOrOpenTab("fdip_sandbox_tab", out.url, out.status === "started");
       else if (out.status === "already_running" && out.url) window.open(out.url, "_blank");
       refreshStatus();
     };
@@ -460,7 +467,7 @@ async function refreshStatus() {
     const res = await fetch("/api/status");
     const st = await res.json();
     document.getElementById("envMeta").textContent =
-      `Python ${st.python} | Host Plugins: ${st.host_plugins} | Sandbox Modules: ${st.sandbox_plugins} | Path: ${st.base_dir}`;
+      `FDIP v${st.version} | Python ${st.python} | Host Plugins: ${st.host_plugins} | Sandbox Modules: ${st.sandbox_plugins} | Path: ${st.base_dir}`;
 
     const hPill = document.getElementById("hostPill");
     if (st.procs.host.running) {
@@ -487,35 +494,8 @@ async function refreshStatus() {
   } catch (e) {}
 }
 
-document.getElementById("launchHostBtn").onclick = async () => {
-  setConsole("Launching FDIP Simulator Host...", "#86efac");
-  const out = await apiPost("/api/start", { key: "host", script: "fdip_host.py", safe: false });
-  if (!out.ok) return setConsole("ERROR: " + out.error, "#fca5a5");
-  if (out.status === "already_running" && out.url);
-  focusOrOpenTab("fdip_host", out.url);
-  refreshStatus();
-};
-
-document.getElementById("launchSafeBtn").onclick = async () => {
-  setConsole("Launching FDIP Host in Safe Mode (Core Only)...", "#fde68a");
-  const out = await apiPost("/api/start", { key: "host", script: "fdip_host.py", safe: true });
-  if (!out.ok) return setConsole("ERROR: " + out.error, "#fca5a5");
-  if (out.status === "already_running" && out.url);
-  focusOrOpenTab("fdip_host", out.url);
-  refreshStatus();
-};
-
 document.getElementById("stopHostBtn").onclick = async () => {
   await apiPost("/api/stop", { key: "host" });
-  refreshStatus();
-};
-
-document.getElementById("launchSbBtn").onclick = async () => {
-  setConsole("Launching FDIP Lite Module Sandbox...", "#7dd3fc");
-  const out = await apiPost("/api/start", { key: "sandbox", script: "fdip_sandbox.py", safe: false });
-  if (!out.ok) return setConsole("ERROR: " + out.error, "#fca5a5");
-  if (out.status === "already_running" && out.url);
-  focusOrOpenTab("fdip_sandbox", out.url);
   refreshStatus();
 };
 
@@ -532,6 +512,20 @@ document.getElementById("runBundleBtn").onclick = async () => {
 };
 
 const openTabs = {};
+
+// Open a service in its own browser tab, or focus the tab we already opened.
+function focusOrOpenTab(name, url, fresh) {
+  if (!url) return;
+  const existing = openTabs[name];
+  if (existing && !existing.closed) {
+    // A freshly started server means the old tab points at a dead one: reload it.
+    // An already-running server keeps its tab untouched so unsaved work isn't lost.
+    try { if (fresh) existing.location.href = url; existing.focus(); return; } catch (e) {}
+  }
+  const tab = window.open(url, "_blank");
+  if (tab) { openTabs[name] = tab; return; }
+  setConsole("Your browser blocked the pop-up. Open this address yourself: " + url, "#fde68a");
+}
 
 function focOrOpenTab(tabName, url) {
     if (!url) return;
@@ -711,7 +705,7 @@ def main():
     with socketserver.TCPServer(("127.0.0.1", 0), LauncherHandler) as httpd:
         port = httpd.server_address[1]
         url = f"http://127.0.0.1:{port}"
-        print(f"FDIP Control Center running at {url}")
+        print(f"FDIP Control Center v{VERSION} running at {url}")
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()
         try:
             httpd.serve_forever()

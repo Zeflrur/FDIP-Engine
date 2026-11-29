@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.0 - 2026-11-29
+
+First release tested end-to-end in a real (headless Chromium) browser at Steam Deck size (1280x800).
+
+### Added (roadmap Tier 1.2)
+- **`tolerance_and_clumping` 1.1.1: overlap-free clumping.** A rigid Gauss-Seidel projection first makes the layout valid for the chosen tolerance, then every unit slides inward toward the seed (or centroid) and stops the instant it would touch a neighbour, so a valid layout can never become invalid. The result is verified; if it cannot be made valid the original layout is restored and the reason is recorded in `session.compaction`. Works on jammed layouts with thousands of mixed-size Gen-1 units (27-72 ms per session in a real sweep) and uses a grid so large N stays fast. New **Pin seed anchor** option.
+- Version number printed at startup by every server (and shown in the Control Center) so you can tell exactly which files are running.
+- Browser regression tests (run automatically when `playwright` + Chromium are installed, skipped otherwise).
+
+### Fixed
+- **Control Center buttons crashed** (`focusOrOpenTab is not defined`): the helper was never written, and a stale second set of launch handlers overwrote the dropdown-aware ones. Added the helper; stale handlers removed; launching again after a Stop now reloads the tab.
+- **Launcher is silent when a server cannot start** (e.g. port 8765 already in use): the host now falls back to a free port, and the launcher reports startup failures with the server's last output.
+- **"Results & Analysis" menu grew every time it was opened** (its own buttons were re-collected as plugin buttons). Same fix for "System & Settings"; menus now list each button once.
+- **The floating "Hide Controls" button covered "Start Sweep"** on 1280x800. It is now a slim tab on the sidebar's edge.
+- **Hide Controls / `H` hid the wrong panel** (the top bar) because the sidebar was guessed from the page layout. Both plugins now use the real `#sidebar` element.
+- **Sandbox was missing "Force Sandbox Override" and "Manage Loose Plugins"**: that upgrade loaded before the buttons it needs existed and silently gave up. It now waits for them.
+- **Collapsible sections** (`ui_drawer_toggle` 1.0.4) now number only top-level sections, so the first three stay open on short screens.
+
+### Changed
+- Plugin versions: core_ui_layout 1.0.5, tolerance_and_clumping 1.1.1, ui_drawer_toggle 1.0.4.
+
 ## 0.1.0 - 2026-11-28 (first public release)
 
 First public commit of the FDIP Engine: host, sandbox, bundler, launcher, 9 host plugins and 8 sandbox upgrades (previously developed privately; bundle milestones V1.06-V1.08).

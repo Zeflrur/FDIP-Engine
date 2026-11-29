@@ -4,7 +4,7 @@
   const MODULE = {
     meta: {
       name: "core_ui_layout",
-      version: "1.0.3",
+      version: "1.0.5",
       requires: new Array("addToolbarButton", "openPluginModal")
     },
 
@@ -27,6 +27,9 @@
       let toleranceBtnRef = null;
 
       function locateSidebar() {
+        // The host's control panel has a stable id; prefer it over guessing from the DOM.
+        const direct = document.getElementById("sidebar");
+        if (direct && direct.parentElement) return { sidebar: direct, grid: direct.parentElement };
         const cvs = document.querySelector("canvas");
         if (!cvs) return { sidebar: null, grid: null };
         let node = cvs.parentElement;
@@ -43,6 +46,17 @@
         return { sidebar: null, grid: null };
       }
 
+      function uniqueLive(list) {
+        const seen = new Set();
+        return list.filter(function(btn) {
+          const label = (btn.textContent || "").trim();
+          if (!btn.isConnected && !btn.dataset.coreCategorized) return false;
+          if (seen.has(label)) return false;
+          seen.add(label);
+          return true;
+        });
+      }
+
       function organizeToolbarButtons() {
         const allBtns = Array.from(document.querySelectorAll("button"));
         const sysKeys = new Array("Software Updater", "History & Health", "Bundled Plugins", "Sync New Plugins", "Auto-Sync", "Focus Mode", "Show Controls");
@@ -50,6 +64,9 @@
 
         allBtns.forEach(function(btn) {
           if (btn.dataset.coreCategorized) return;
+          // Never collect buttons that live inside a popup (including this plugin's own menus),
+          // otherwise every menu opening would re-add its own buttons to the list.
+          if (btn.closest("#pluginModalBackdrop, #updaterModal, #logModal")) return;
           const label = (btn.textContent || "").trim();
           if (label.indexOf("[Toolbar]") === 0) return;
 
@@ -86,10 +103,19 @@
         const found = locateSidebar();
         if (!found.sidebar) return;
 
+        // A slim tab on the sidebar's right edge, vertically centred, so it never covers a control.
         const handle = document.createElement("button");
         handle.id = "fdipSidebarToggleHandle";
-        handle.textContent = "◀ Hide Controls";
-        handle.style.cssText = "position:fixed;bottom:14px;left:14px;z-index:9000;background:#1e293b;color:#38bdf8;border:1px solid #38bdf8;border-radius:999px;padding:6px 12px;font-size:11px;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,0.45);";
+        handle.textContent = "\u25C0";
+        handle.title = "Hide / show controls [H]";
+        handle.style.cssText = "position:fixed;top:50%;transform:translateY(-50%);z-index:9000;width:16px;height:72px;padding:0;" +
+          "background:#1e293b;color:#38bdf8;border:1px solid #38bdf8;border-left:none;border-radius:0 8px 8px 0;" +
+          "font-size:10px;line-height:1;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.45);";
+
+        const placeHandle = function() {
+          const right = sidebarHidden ? 0 : Math.max(0, found.sidebar.getBoundingClientRect().right);
+          handle.style.left = right + "px";
+        };
 
         const applyVisibility = function() {
           found.sidebar.style.display = sidebarHidden ? "none" : "";
@@ -101,7 +127,8 @@
               found.grid.style.gridTemplateColumns = found.grid.dataset.origCols || "";
             }
           }
-          handle.textContent = sidebarHidden ? "▶ Show Controls [H]" : "◀ Hide Controls";
+          handle.textContent = sidebarHidden ? "\u25B6" : "\u25C0";
+          placeHandle();
           window.dispatchEvent(new Event("resize"));
         };
 
@@ -111,7 +138,10 @@
           if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
           if (e.key === "h" || e.key === "H") { sidebarHidden = !sidebarHidden; applyVisibility(); }
         });
+        window.addEventListener("resize", placeHandle);
+        if (window.ResizeObserver) new ResizeObserver(placeHandle).observe(found.sidebar);
         document.body.appendChild(handle);
+        placeHandle();
       }
 
       api.addToolbarButton("Results & Analysis", function() {
@@ -119,7 +149,8 @@
         const primaryBtn = Array.from(document.querySelectorAll("button")).find(function(b) {
           return (b.textContent || "").indexOf("View Test Results") !== -1;
         });
-        const linksHtml = hiddenResultBtns.map(function(btn, idx) {
+        const resultBtns = uniqueLive(hiddenResultBtns);
+        const linksHtml = resultBtns.map(function(btn, idx) {
           return '<button data-res-idx="' + idx + '" style="background:#1e293b;border:1px solid #475569;color:#e2e8f0;padding:8px 12px;">' + btn.textContent.trim() + '</button>';
         }).join("");
 
@@ -137,7 +168,7 @@
           if (fullBtn) fullBtn.onclick = function() { if (primaryBtn) primaryBtn.click(); };
           document.querySelectorAll("button[data-res-idx]").forEach(function(b) {
             b.onclick = function() {
-              const t = hiddenResultBtns.at(parseInt(b.getAttribute("data-res-idx"), 10));
+              const t = resultBtns.at(parseInt(b.getAttribute("data-res-idx"), 10));
               if (t) t.click();
             };
           });
@@ -146,7 +177,8 @@
 
       api.addToolbarButton("System & Settings", function() {
         organizeToolbarButtons();
-        const sysHtml = hiddenSystemBtns.map(function(btn, idx) {
+        const sysBtns = uniqueLive(hiddenSystemBtns);
+        const sysHtml = sysBtns.map(function(btn, idx) {
           return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #334155;">' +
             '<span style="font-size:12px;color:#e2e8f0;font-weight:600;">' + btn.textContent.trim() + '</span>' +
             '<button data-sys-idx="' + idx + '" style="background:#0369a1;color:#fff;border:none;padding:5px 12px;font-size:11px;">Open / Toggle</button></div>';
@@ -162,7 +194,7 @@
         setTimeout(function() {
           document.querySelectorAll("button[data-sys-idx]").forEach(function(b) {
             b.onclick = function() {
-              const t = hiddenSystemBtns.at(parseInt(b.getAttribute("data-sys-idx"), 10));
+              const t = sysBtns.at(parseInt(b.getAttribute("data-sys-idx"), 10));
               if (t) { t.click(); b.textContent = t.textContent.trim(); }
             };
           });

@@ -1,10 +1,7 @@
 # FDIP Engine - Roadmap
 
-**Author & Maintainer:** Zeflrur. Updated 2026-11-28 after the v0.1.0 release preparation.
-Size key: **S**
-
-## Project Vision 
-Target: a general layout engine for any unit shape and any container, driven by formulas and plugins.
+**Author & Maintainer:** Zeflrur. Updated 2026-11-29 (v0.2.0).
+Size key: **S** = one small patch, **M** = a few hundred lines, **L** = touches the core, split into phases.
 
 ## Tier 0 - Housekeeping (v0.1.0)
 
@@ -17,17 +14,18 @@ Target: a general layout engine for any unit shape and any container, driven by 
 | 0.5 | Hot reload duplicates buttons / hooks | Done in host API (replace-by-label, keyed hooks) |
 | 0.6 | Bundler hardening (`--root`, skip junk, no global `V1.x` rewrite) | Done |
 | 0.7 | Server hardening: local-only Host/Origin guard, JSON-only writes, body cap, 403/404, name sanitising | Done (host, sandbox, launcher) |
-| 0.8 | Test harness (23 checks, 1 expected failure) | Done |
+| 0.8 | Test harness (now 26 checks incl. real-browser regressions) | Done |
+| 0.10 | Launcher buttons (missing `focusOrOpenTab`), free-port fallback, startup error reporting, Hide-Controls overlap, wrong-panel hiding, menu duplication | Done (0.2.0) |
 | 0.9 | Launcher: script whitelist, expression AST whitelist, status crash, headless sweep return value, safe mode wired up, plugin-sync query-string route | Done |
 
 ## Tier 1 - Visual accuracy & rigid solver (next)
 
 | # | Item | Size | Notes |
 |---|---|---|---|
-| 1.1 | `aspect_and_zoom_fix.js`: isotropic 1:1 canvases via `ResizeObserver`; replay zoom `1.15 * max(rEff, R)`; "Show R_theo" toggle (off by default) | M | Step 2A/2C currently scale by `max(rEff, rTheo, R) * 1.12` |
-| 1.2 | `tolerance_and_clumping.js` v1.1: rigid Gauss-Seidel projection (5-10 sub-iterations per pull), Pin Anchor Seed | M | **Flip the expected-failure test in `tests/test_repo.py` to a normal test.** Reproduced today: up to 24 % of a radius of overlap at tolerance 0, and reported η inflated by it. After this lands, recompute η only from validated (non-overlapping) layouts |
+| 1.1 | `aspect_and_zoom_fix.js`: isotropic 1:1 canvases via `ResizeObserver`; replay zoom `1.15 * max(rEff, R)`; "Show R_theo" toggle (off by default) | M | **Next.** Ovals confirmed in a screenshot at 1280x800 (viewport canvas stretched to the card). Step 2A/2C scale by `max(rEff, rTheo, R) * 1.12` |
+| 1.2 | `tolerance_and_clumping.js` rigid solver + Pin Anchor Seed | M | **Done (v1.1.1, 0.2.0).** Rigid projection + violation-free inward sliding; verified overlap-free on real sweeps. Possible later upgrade: lateral relaxation so it can squeeze out more space |
 | 1.3 | `step2c_replay.js` v1.1: replay from final solved `(x, y, r)`; Gen 1+ speed slider; "Jump to Gen 1+" | M | Readout currently labels measured distance/angle with the formula text, which disagrees after compaction |
-| 1.4 | `core_ui_layout.js` v1.1: edge-tab collapse handle; dock Spacing & Compaction in the left panel; dedupe results list; strip "Step 2A/2B/2C/3" wording; explicit button groups (`addToolbarButton(label, fn, {group})`) instead of label matching; absorb `ui_drawer_toggle` | M | |
+| 1.4 | `core_ui_layout.js` v1.1: dock Spacing & Compaction in the left panel; strip "Step 2A/2B/2C/3" wording; explicit button groups (`addToolbarButton(label, fn, {group})`) instead of label matching; absorb `ui_drawer_toggle` | M | Partly done in 0.2.0: edge-tab handle, real `#sidebar` lookup, menus no longer duplicate entries |
 | 1.5 | Keep bundles current (V1.09 host / V1.08 sandbox with this release) | S | |
 
 ## Tier 2 - Inspection, calibration, structure

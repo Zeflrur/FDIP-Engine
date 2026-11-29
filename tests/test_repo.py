@@ -266,16 +266,83 @@ class TestBundler(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
-class TestKnownIssues(unittest.TestCase):
+class TestSolver(unittest.TestCase):
     @unittest.skipUnless(NODE, "node not installed")
-    @unittest.expectedFailure
     def test_clumping_never_overlaps_at_zero_tolerance(self):
-        """KNOWN BUG (roadmap 1.2): soft single-pass pushes leave overlaps. Remove @expectedFailure once the
-        rigid Gauss-Seidel solver lands - this test then guards it forever."""
+        """Rigid Gauss-Seidel clumping (roadmap 1.2): no pair may overlap by more than rounding error,
+        a failed compaction must revert rather than ship an invalid layout, and N=400 must stay fast."""
         res = subprocess.run([NODE, os.path.join(ROOT, "tests", "compaction_check.js")], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr[-300:])
         data = json.loads(res.stdout.strip().splitlines()[-1])
         for name, r in data.items():
             self.assertLess(r["worstOverlapUnits"], 1e-3, f"{name}: {r}")
+            self.assertFalse(r["reverted"], f"{name} fell back to the uncompacted layout: {r}")
+            self.assertLess(r["ms"], 2000, f"{name} too slow: {r}")
+
+
+class TestBrowser(unittest.TestCase):
+    """Real-browser regression tests. Skipped unless the optional `playwright` package + Chromium exist."""
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from playwright.sync_api import sync_playwright
+            cls._pw = sync_playwright().start()
+            cls._browser = cls._pw.chromium.launch()
+        except Exception as exc:
+            raise unittest.SkipTest(f"playwright/chromium unavailable: {exc}")
+        env = dict(os.environ, FDIP_NO_BROWSER="1")
+        cls._proc = subprocess.Popen([sys.executable, "-u", os.path.join(ROOT, "fdip_host.py"), "0"],
+                                     cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
+        import re
+        cls.url = re.search(r"http://127\.0\.0\.1:\d+", cls._proc.stdout.readline()).group(0)
+
+    @classmethod
+    def tearDownClass(cls):
+        if getattr(cls, "_proc", None):
+            cls._proc.terminate()
+            cls._proc.wait(timeout=5)
+            cls._proc.stdout.close()
+        if getattr(cls, "_browser", None):
+            cls._browser.close()
+            cls._pw.stop()
+
+    def page(self):
+        pg = self._browser.new_page(viewport={"width": 1280, "height": 800})
+        self.errors = []
+        pg.on("pageerror", lambda e: self.errors.append(str(e)))
+        pg.goto(self.url)
+        pg.wait_for_timeout(2000)
+        return pg
+
+    def test_results_menu_does_not_grow_when_reopened(self):
+        pg = self.page()
+        counts = []
+        for _ in range(4):
+            pg.click("#pluginToolbar button:has-text('Results & Analysis')")
+            pg.wait_for_timeout(300)
+            counts.append(len(pg.query_selector_all("#pluginModalBody button")))
+            pg.click("#pluginModalBackdrop.open button:has-text('Close')")
+        self.assertEqual(len(set(counts)), 1, f"menu button counts changed between presses: {counts}")
+        self.assertEqual(self.errors, [])
+
+    def test_hot_reload_does_not_duplicate_buttons_or_hooks(self):
+        pg = self.page()
+        for _ in range(3):
+            pg.evaluate("""async () => {
+              const list = await (await fetch('/api/plugins')).json();
+              for (const p of list) if (['tolerance_and_clumping','step2b_graph','step3_series'].includes(p.name))
+                new Function('FDIP', p.code)(window.FDIP);
+            }""")
+        labels = pg.eval_on_selector_all("#pluginToolbar button", "els => els.map(e => e.dataset.fdipLabel || e.textContent.trim())")
+        self.assertEqual(len(labels), len(set(labels)), labels)
+        self.assertEqual(pg.evaluate("() => pluginHooks.onSweepComplete.length"), 1)
+
+    def test_h_key_toggles_sidebar_once(self):
+        pg = self.page()
+        before = pg.inner_text("#fdipSidebarToggleHandle")
+        pg.keyboard.press("h")
+        pg.wait_for_timeout(200)
+        self.assertNotEqual(before, pg.inner_text("#fdipSidebarToggleHandle"))
 
 
 if __name__ == "__main__":
