@@ -1,4 +1,5 @@
 // Sandbox Upgrade: unified_sandbox_ui.js (Part 1 of 2)
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(SANDBOX) {
   // 1. Hide redundant old Sandbox Updater drawer/button & Test Tier-1 Mirror button
   const oldUpdaterBtn = document.getElementById("toggleUpdaterBtn");

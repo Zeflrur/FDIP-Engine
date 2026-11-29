@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Zeflrur. Licensed under the MIT License (see LICENSE).
-# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zeflrur. Licensed under the GNU Affero General Public License v3.0 or later (see LICENSE).
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """
 FDIP release bundler (bundle_fdip.py)
 -------------------------------------
@@ -46,7 +46,7 @@ def extract_meta(fname, code):
     title_m = re.search(r'^\s*//\s*@visualTitle:\s*(.+)', code, flags=re.MULTILINE)
     name_m = re.search(r'name\s*:\s*["\']([^"\']+)["\']', code)
     ver_m = re.search(r'version\s*:\s*["\']([^"\']+)["\']', code)
-    doc_m = re.search(r'^\s*//\s*(?!@visualTitle)(.+)', code, flags=re.MULTILINE)
+    doc_m = re.search(r'^[ \t]*//[ \t]*(?![ \t]|@visualTitle|Copyright|SPDX)(.+)', code, flags=re.MULTILINE)
     raw_name = title_m.group(1).strip() if title_m else (name_m.group(1) if name_m else fname[:-3])
     return {
         "name": format_visual_title(raw_name),

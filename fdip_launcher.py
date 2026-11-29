@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Zeflrur. Licensed under the MIT License (see LICENSE).
-# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zeflrur. Licensed under the GNU Affero General Public License v3.0 or later (see LICENSE).
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """
 FDIP Control Center Launcher (fdip_launcher.py)
 -----------------------------------------------
@@ -23,7 +23,7 @@ from urllib.parse import urlparse
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PYTHON_EXE = sys.executable
-VERSION = "0.2.0"
+VERSION = "0.2.2"
 
 # --- Local-only request guard -------------------------------------------------
 # These servers only ever talk to the page they serve on 127.0.0.1. Rejecting any

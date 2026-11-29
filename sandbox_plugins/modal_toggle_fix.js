@@ -1,5 +1,6 @@
 // @visualTitle: Modal Toggle Fix
 // Sandbox Upgrade: modal_toggle_fix.js
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(SANDBOX) {
   if (window._sbModalTogglePatched) return;
   window._sbModalTogglePatched = true;

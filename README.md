@@ -7,7 +7,7 @@ Pick a growth formula `r(n)`, `θ(n)`, sweep an offset across many viewports at 
 > **Status: pre-release (v0.1).** It works and is being actively developed, but some behaviour is still being corrected. See [Known issues](#known-issues) and [ROADMAP.md](ROADMAP.md). Feedback and issues are welcome.
 
 **Author & Maintainer:** Zeflrur
-**License:** MIT, see [LICENSE](LICENSE)
+**License:** GNU AGPL v3.0 or later, see [LICENSE](LICENSE)
 
 ## Features
 
@@ -97,9 +97,22 @@ Paste your plugin into the Sandbox to validate it, then use **Push to FDIP Host*
 ## Known issues
 
 - Viewports can stretch circles into ovals (roadmap 1.1, next).
+- Replay and results draw circular containers only; hexagon, square and custom outlines are not shown yet (roadmap 1.2).
 - Replay zooms out to the dashed `R_theo` ring, which is looser than best-known packings at small N (roadmap 1.1 / 2.2).
 - Inward clumping only slides units straight toward the centre, so it will not rearrange a layout sideways to squeeze out more space.
 
+## License
+
+FDIP Engine is free software under the **GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)**. In plain terms (this is a summary, not legal advice; the LICENSE file is what counts):
+
+- You may use, study, modify and share it, including commercially.
+- If you distribute it, or offer a modified version to users over a network, you must make the corresponding source code available to them under the same license. It cannot be turned into closed-source software.
+- Copyright notices and attribution must be kept.
+
+Plugins: how the AGPL applies to separately written plugins that are loaded into the app is a question this project is still settling; see the plugin policy item in [ROADMAP.md](ROADMAP.md). Until then, plugins listed by this project must be released under an open-source license compatible with the AGPL.
+
+Versions released before 0.2.2 (0.1.0 - 0.2.1) were published under the MIT License; copies obtained under that license remain available under it. Version 0.2.2 and later are AGPL-3.0-or-later.
+
 ## Acknowledgments & authorship
 
-Core geometric framework (FDIP / τ = 2π), system architecture, and feature specifications designed by **Zeflrur**. Code scaffolding and iterative modular implementation assisted by **Gemini (Google AI)** (Session Ref. FDIP-SANDBOX-PIPELINE-TAU) and **Claude (Anthropic)**. These AI systems were used as development tools; they are credited here for transparency and are not authors, owners or licensors of this project.
+Core geometric framework (FDIP / τ = 2π), system architecture, and feature specifications designed by **Zeflrur**. Code scaffolding and iterative modular implementation assisted by **Gemini (Google AI)** (Session Ref. FDIP-SANDBOX-PIPELINE-TAU) and **Claude (Anthropic)**. Roadmap and feature brainstorming ([IDEAS.md](IDEAS.md), marked with a star in the roadmap) by **Claude (Anthropic)**. These AI systems were used as development tools; they are credited here for transparency and are not authors, owners or licensors of this project.

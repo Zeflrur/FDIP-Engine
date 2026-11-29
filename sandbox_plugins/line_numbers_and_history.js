@@ -1,5 +1,6 @@
 // @visualTitle: Line Numbers And History
 // Sandbox Upgrade: line_numbers_and_history.js (Trimmed Line Count + Fixed Height)
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(SANDBOX) {
   const editor = SANDBOX.getEditor();
   const wrap = SANDBOX.getEditorWrap();

@@ -1,5 +1,6 @@
 // @visualTitle: Tolerance And Clumping
 // Plugin: tolerance_and_clumping.js — Signed Overlap/Clearance & Rigid Gauss-Seidel Clumping
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(FDIP) {
   const MODULE = {
     meta: {

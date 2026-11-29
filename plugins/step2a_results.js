@@ -1,5 +1,6 @@
 // @visualTitle: Step2a Results
 // Plugin: step2a_results.js — Enlarged Winner Geometry & Highlighted Formula Modal
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(FDIP) {
   const MODULE = {
     meta: {

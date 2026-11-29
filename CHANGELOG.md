@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.2 - 2026-11-29
+
+### Changed
+- **License: MIT -> GNU AGPL v3.0 or later.** All source headers now read `SPDX-License-Identifier: AGPL-3.0-or-later`; README and CONTRIBUTING updated; tests check every source file. Releases 0.1.0 - 0.2.1 were published under MIT and remain available under it to those who received them.
+- The `LICENSE` file is not shipped inside the release zip; use the official AGPL-3.0 text from gnu.org.
+- Bundler: a license line is never used as a plugin's one-line summary.
+
+### Docs
+- `ROADMAP.md` rewritten: Claude's brainstormed ideas merged in (marked with a star), a **trusted community platform** designed around verified-only plugins (hash-pinned reviews, review in a throwaway virtual environment, previews, badges, revocation), licensing and plugin-policy items.
+
+## 0.2.1 - 2026-11-29
+
+### Fixed
+- The sidebar edge tab (`core_ui_layout` 1.0.6) was drawn on top of open popups such as Results & Analysis. It now sits behind them. A browser regression test confirms it fails without the fix.
+
+### Docs
+- `ROADMAP.md` rewritten from tester feedback: new rendering foundation (square canvases and container-aware replay) and a phased **Solve Mode** ("fill this container" / "fit these units") feature.
+
 ## 0.2.0 - 2026-11-29
 
 First release tested end-to-end in a real (headless Chromium) browser at Steam Deck size (1280x800).

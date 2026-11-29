@@ -1,5 +1,5 @@
-# Copyright (c) 2026 Zeflrur. Licensed under the MIT License (see LICENSE).
-# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zeflrur. Licensed under the GNU Affero General Public License v3.0 or later (see LICENSE).
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """
 Repository health checks. Zero dependencies:   python3 -m unittest discover -s tests -v
 (Checks that need Node.js are skipped automatically if `node` is not installed.)
@@ -78,6 +78,33 @@ class TestSourceFiles(unittest.TestCase):
             if n.endswith(".js") and n != "unified_sandbox_ui.js":   # the router itself has to mention it
                 code = read_text(os.path.join(PLUGIN_DIRS[1], n))
                 self.assertNotIn(needle, code, f"{n} would be mis-routed as a host plugin")
+
+
+class TestLicenseHeaders(unittest.TestCase):
+    SPDX = "SPDX-License-Identifier: AGPL-3.0-or-later"
+
+    def test_every_source_file_declares_agpl(self):
+        files = [os.path.join(ROOT, f) for f in os.listdir(ROOT) if f.endswith(".py")]
+        files += [os.path.join(ROOT, "tests", "test_repo.py")]
+        for folder in PLUGIN_DIRS:
+            files += [os.path.join(folder, f) for f in os.listdir(folder) if f.endswith(".js")]
+        for path in files:
+            head = "\n".join(read_text(path).split("\n")[:8])
+            self.assertIn(self.SPDX, head, f"{os.path.relpath(path, ROOT)} is missing the AGPL SPDX header")
+            self.assertNotIn("SPDX-License-Identifier: MIT", head)
+
+    def test_no_documentation_still_claims_mit_for_current_code(self):
+        for name in ("README.md", "CONTRIBUTING.md"):
+            for line in read_text(os.path.join(ROOT, name)).splitlines():
+                if "MIT" in line:   # only the explicit history note may mention it
+                    self.assertIn("released before", line, f"{name} still presents MIT as current: {line[:80]}")
+
+    def test_bundler_summary_ignores_license_line(self):
+        bundler = load_module("bundle_t2", "bundle_fdip.py")
+        meta = bundler.extract_meta("x.js", "// @visualTitle: X\n// Copyright (c) 2026\n// SPDX-License-Identifier: AGPL-3.0-or-later\n// Plugin: x.js - does a thing\n(function(){})();")
+        self.assertEqual(meta["summary"], "Plugin: x.js - does a thing")
+        plain = bundler.extract_meta("y.js", "// @visualTitle: Y Title\n// Plugin: y.js - another\n(function(){})();")
+        self.assertEqual(plain["summary"], "Plugin: y.js - another")   # the title line must never become the summary
 
 
 class ServerHarness(unittest.TestCase):
@@ -336,6 +363,17 @@ class TestBrowser(unittest.TestCase):
         labels = pg.eval_on_selector_all("#pluginToolbar button", "els => els.map(e => e.dataset.fdipLabel || e.textContent.trim())")
         self.assertEqual(len(labels), len(set(labels)), labels)
         self.assertEqual(pg.evaluate("() => pluginHooks.onSweepComplete.length"), 1)
+
+    def test_sidebar_tab_stays_behind_open_popups(self):
+        pg = self.page()
+        pg.click("#pluginToolbar button:has-text('Results & Analysis')")
+        pg.wait_for_timeout(300)
+        top_is_popup = pg.evaluate("""() => {
+          const r = document.getElementById('fdipSidebarToggleHandle').getBoundingClientRect();
+          const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return !!el.closest('#pluginModalBackdrop');
+        }""")
+        self.assertTrue(top_is_popup, "the sidebar tab is drawn on top of the open popup")
 
     def test_h_key_toggles_sidebar_once(self):
         pg = self.page()

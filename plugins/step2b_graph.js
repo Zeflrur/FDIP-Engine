@@ -1,5 +1,6 @@
 // @visualTitle: Step2b Graph
 // Plugin: step2b_graph.js — FDIP Ideal, Sawtooth Median & Sweep Attempt Efficiency Graph
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(FDIP) {
   const MODULE = {
     meta: {

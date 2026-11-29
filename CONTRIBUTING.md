@@ -1,8 +1,9 @@
 # Contributing
 
-Thanks for helping. The project is MIT-licensed; by submitting a contribution you agree it is licensed under the same terms.
+Thanks for helping. The project is licensed under the **GNU AGPL v3.0 or later**; by submitting a contribution you confirm you have the right to submit it and agree that it is licensed under the same terms.
 
 ## Ground rules
+- Add the standard header to new source files: `# Copyright (c) <year> <you>` and `SPDX-License-Identifier: AGPL-3.0-or-later` (`//` in JavaScript). The tests check this.
 - **Zero dependencies.** Python standard library and plain browser JavaScript only.
 - **One feature per plugin**, following the skeleton in the README. Test it in the Lite Sandbox first.
 - Run `python3 -m unittest discover -s tests -v` before opening a pull request. (Node.js is optional; checks that need it are skipped without it.)

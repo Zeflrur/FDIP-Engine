@@ -1,4 +1,5 @@
 // Plugin: version_history.js — Compressed Change Ledger & Module Health Inspector
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(FDIP) {
   const STORE_KEY = "fdip_compressed_history_v1";
   const STATE_KEY = "fdip_disabled_modules_v1";

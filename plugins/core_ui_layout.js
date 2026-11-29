@@ -1,10 +1,11 @@
 // @visualTitle: Core Ui Layout
 // Plugin: core_ui_layout.js — Top-Bar Consolidation, Sidebar Tools & Collapse Handle
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(FDIP) {
   const MODULE = {
     meta: {
       name: "core_ui_layout",
-      version: "1.0.5",
+      version: "1.0.6",
       requires: new Array("addToolbarButton", "openPluginModal")
     },
 
@@ -108,7 +109,7 @@
         handle.id = "fdipSidebarToggleHandle";
         handle.textContent = "\u25C0";
         handle.title = "Hide / show controls [H]";
-        handle.style.cssText = "position:fixed;top:50%;transform:translateY(-50%);z-index:9000;width:16px;height:72px;padding:0;" +
+        handle.style.cssText = "position:fixed;top:50%;transform:translateY(-50%);z-index:40;width:16px;height:72px;padding:0;" +
           "background:#1e293b;color:#38bdf8;border:1px solid #38bdf8;border-left:none;border-radius:0 8px 8px 0;" +
           "font-size:10px;line-height:1;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.45);";
 

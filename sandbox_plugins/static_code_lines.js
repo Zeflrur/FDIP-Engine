@@ -1,5 +1,6 @@
 // @visualTitle: Static Code Lines
 // Sandbox Upgrade: static_code_lines.js
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(SANDBOX) {
   const editor = SANDBOX.getEditor();
   const gutter = document.getElementById("sbLineGutter");

@@ -1,5 +1,6 @@
 // @visualTitle: Step2c Replay
 // Plugin: step2c_replay.js — Slow-Motion Placement & Live Formula Calculation Replay
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(FDIP) {
   const MODULE = {
     meta: {

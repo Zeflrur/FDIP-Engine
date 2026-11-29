@@ -1,5 +1,6 @@
 // @visualTitle: Step3 Series
 // Plugin: step3_series.js — Blueprint Storage & Comparative Series Benchmark
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(FDIP) {
   const MODULE = {
     meta: {

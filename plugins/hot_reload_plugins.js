@@ -1,5 +1,6 @@
 // @visualTitle: Hot Reload Plugins
 // Plugin: hot_reload_plugins.js — Live Hot-Reload for Newly Pushed Plugins
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(FDIP) {
   const MODULE = {
     meta: {

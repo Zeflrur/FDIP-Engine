@@ -1,5 +1,6 @@
 // @visualTitle: Sandbox Override And Cleanup
 // Sandbox Upgrade: sandbox_override_and_cleanup.js
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(SANDBOX) {
   // Plugins load alphabetically and this one needs buttons that unified_sandbox_ui creates later,
   // so it retries until they exist instead of silently giving up.

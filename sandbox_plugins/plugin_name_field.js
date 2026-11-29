@@ -1,5 +1,6 @@
 // @visualTitle: Plugin Name Field
 // Sandbox Upgrade: plugin_name_field.js
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(SANDBOX) {
   if (document.getElementById("customPluginNameInput")) return;
 

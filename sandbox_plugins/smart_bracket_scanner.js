@@ -1,5 +1,6 @@
 // @visualTitle: Smart Bracket Scanner Js — Ignores Strings, Comments & Regexes
 // Sandbox Upgrade: smart_bracket_scanner.js — Ignores Strings, Comments & Regexes
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(SANDBOX) {
   if (window._sbSmartScannerInstalled) return;
   window._sbSmartScannerInstalled = true;

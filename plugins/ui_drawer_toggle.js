@@ -1,5 +1,6 @@
 // @visualTitle: Ui Drawer Toggle
 // Plugin: ui_drawer_toggle.js — Smart Collapsible Controls & Focus Mode
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(FDIP) {
   const MODULE = {
     meta: {

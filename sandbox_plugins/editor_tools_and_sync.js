@@ -1,5 +1,6 @@
 // @visualTitle: Editor Tools And Sync
 // Sandbox Upgrade: editor_tools_and_sync.js
+// Copyright (c) 2026 Zeflrur. SPDX-License-Identifier: AGPL-3.0-or-later
 (function(SANDBOX) {
   if (document.getElementById("clearEditorCodeBtn")) return;
 

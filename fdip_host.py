@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Zeflrur. Licensed under the MIT License (see LICENSE).
-# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Zeflrur. Licensed under the GNU Affero General Public License v3.0 or later (see LICENSE).
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """
 FDIP Modular Host & Live Software Updater (fdip_host.py)
 --------------------------------------------------------
@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 
 PLUGIN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plugins")
 # Safe mode (set by the launcher): serve the core simulator with no plugins.
-VERSION = "0.2.0"
+VERSION = "0.2.2"
 SAFE_MODE = bool(os.environ.get("FDIP_SAFE_MODE"))
 
 # --- Local-only request guard -------------------------------------------------
