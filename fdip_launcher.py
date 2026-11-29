@@ -1,0 +1,623 @@
+ #!/usr/bin/env python3
+"""
+FDIP Control Center Launcher (fdip_launcher.py)
+-----------------------------------------------
+Zero-dependency mission control hub for launching the FDIP Simulator Host,
+Safe-Mode Host, Module Sandbox, Release Bundler, and Headless Solver.
+"""
+
+import http.server
+import json
+import os
+import re
+import socketserver
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+PYTHON_EXE = sys.executable
+
+MANAGED_PROCS = {
+    "host": {"proc": None, "url": None, "logs": []},
+    "sandbox": {"proc": None, "url": None, "logs": []},
+}
+
+def _stream_output(key, pipe):
+    try:
+        for line in iter(pipe.readline, ""):
+            if not line:
+                break
+            clean = line.rstrip()
+            MANAGED_PROCS[key]["logs"].append(clean)
+            if len(MANAGED_PROCS[key]["logs"]) > 60:
+                MANAGED_PROCS[key]["logs"].pop(0)
+            m = re.search(r"(http://127\.0\.0\.1:\d+)", clean)
+            if m:
+                MANAGED_PROCS[key]["url"] = m.group(1)
+    except Exception:
+        pass
+
+def start_managed_app(key, script_name, extra_env=None):
+    info = MANAGED_PROCS[key]
+    if info["proc"] and info["proc"].poll() is None:
+        if info["url"]:
+            webbrowser.open(info["url"])
+        return {"ok": True, "status": "already_running", "url": info["url"]}
+
+    target = os.path.join(BASE_DIR, script_name)
+    if not os.path.exists(target):
+        return {"ok": False, "error": f"File not found: {script_name}"}
+
+    env = os.environ.copy()
+    env["FDIP_NO_BROWSER"] = "1"  # Prevent auto-opening browser from child processes
+    if extra_env:
+        env.update(extra_env)
+
+    info["logs"] = [f"Starting {script_name}..."]
+    info["url"] = None
+    proc = subprocess.Popen(
+        [PYTHON_EXE, "-u", target],
+        cwd=BASE_DIR,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+        env=env,
+    )
+    info["proc"] = proc
+    threading.Thread(target=_stream_output, args=(key, proc.stdout), daemon=True).start()
+
+    # Wait briefly for local port printout
+    for _ in range(25):
+        if info["url"]:
+            break
+        time.sleep(0.1)
+
+    return {"ok": True, "status": "started", "url": info["url"]}
+
+def stop_managed_app(key):
+    info = MANAGED_PROCS.get(key)
+    if info and info["proc"] and info["proc"].poll() is None:
+        info["proc"].terminate()
+        info["proc"] = None
+        info["url"] = None
+        info["logs"].append("Stopped by Control Center.")
+    return {"ok": True}
+
+def run_bundler_now():
+    target = os.path.join(BASE_DIR, "bundle_fdip.py")
+    if not os.path.exists(target):
+        return {"ok": False, "output": "bundle_fdip.py not found in project folder."}
+    res = subprocess.run([PYTHON_EXE, target], cwd=BASE_DIR, capture_output=True, text=True)
+    out = (res.stdout or "") + (res.stderr or "")
+    return {"ok": res.returncode == 0, "output": out.strip() or "Bundler finished."}
+
+def get_workspace_status():
+    def count_js(folder):
+        p = os.path.join(BASE_DIR, folder)
+        if not os.path.isdir(p):
+            return 0
+        return sum(1 for f in os.listdir(p) if f.endswith(".js"))
+
+    status = {}
+    for k in ("host", "sandbox"):
+        p = MANAGED_PROCS[k]["proc"]
+        running = p is not None and p.poll() is None
+        status[k] = {
+            "running": running,
+            "url": MANAGED_PROCS[k]["url"] if running else None,
+            "logs": MANAGED_PROCS[k]["logs"][-12:],
+        }
+
+    host_builds = sorted(
+        f for f in os.listdir(BASE_DIR) if f.startswith(f"fdip_host") and f.endswith(".py")
+    )
+    sandbox_builds+= sorted(
+        f for f in os.listdir(BASE_DIR) if f.startswith(f"fdip_sandbox") and f.endswith(".py")
+    )
+
+    return {
+        "python": sys.version.split()[0],
+        "base_dir": BASE_DIR,
+        "host_plugins": count_js("plugins"),
+        "sandbox_plugins": count_js("sandbox_plugins"),
+        "has_host": os.path.exists(os.path.join(BASE_DIR, "fdip_host.py")),
+        "has_sandbox": os.path.exists(os.path.join(BASE_DIR, "fdip_sandbox.py")),
+        "has_bundler": os.path.exists(os.path.join(BASE_DIR, "bundle_fdip.py")),
+        "procs": status,
+
+    
+    }
+
+LAUNCHER_HTML = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>FDIP Control Center Launcher</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #090d16; color: #f8fafc; font-family: system-ui, sans-serif; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .header { display: flex; justify-content: space-between; align-items: center; background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px 18px; }
+  h1 { margin: 0; font-size: 18px; color: #38bdf8; }
+  .sub { font-size: 12px; color: #94a3b8; margin-top: 3px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+  .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .card-hdr { display: flex; justify-content: space-between; align-items: center; }
+  .pill { font-size: 11px; padding: 3px 9px; border-radius: 999px; font-weight: 700; background: #334155; color: #cbd5e1; }
+  .pill.live { background: #14532d; color: #86efac; }
+  .desc { font-size: 12px; color: #cbd5e1; line-height: 1.45; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { background: #334155; color: #fff; border: 1px solid #475569; border-radius: 6px; padding: 8px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  button.primary { background: #38bdf8; color: #0f172a; border: none; }
+  button.success { background: #22c55e; color: #052e16; border: none; }
+  button.amber { background: #f59e0b; color: #0f172a; border: none; }
+  button.danger { background: #991b1b; color: #fecaca; border: 1px solid #b91c1c; }
+  .console { background: #090d16; border: 1px solid #334155; border-radius: 8px; padding: 10px; font-family: monospace; font-size: 11px; color: #94a3b8; min-height: 100px; max-height: 160px; overflow-y: auto; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>FDIP Control Center &mdash; &tau; = 2&pi; Packing Suite</h1>
+      <div class="sub" id="envMeta">Scanning workspace...</div>
+    </div>
+    <div class="row">
+      <button id="refreshBtn">Refresh Status</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="card-hdr">
+        <strong style="color:#22c55e;font-size:15px;">1. FDIP Simulator Host</strong>
+        <span id="hostPill" class="pill">OFFLINE</span>
+      </div>
+      <div class="desc">Full multi-viewport adaptive packing workspace with all active plugins, results graphs, and slow-motion replay.</div>
+      <div class="row">
+        <button class="success" id="launchHostBtn">Launch Simulator</button>
+        <button id="launchSafeBtn" title="Starts host without external plugins">Safe Mode (Core Only)</button>
+        <button class="danger" id="stopHostBtn">Stop</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr">
+        <strong style="color:#38bdf8;font-size:15px;">2. Lite Module Sandbox</strong>
+        <span id="sbPill" class="pill">OFFLINE</span>
+      </div>
+      <div class="desc">Isolated Tier-0 / Tier-1 validation bench for testing new formulas, custom forces, and UI modules before promoting.</div>
+      <div class="row">
+        <button class="primary" id="launchSbBtn">Launch Sandbox</button>
+        <button class="danger" id="stopSbBtn">Stop</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-hdr">
+        <strong style="color:#f59e0b;font-size:15px;">3. Standalone Release Bundler</strong>
+        <span id="bundlePill" class="pill">READY</span>
+      </div>
+      <div class="desc">Packages your core host and active plugins into version-stamped standalone releases (<code>fdip_host_V1.0N.py</code>).</div>
+      <div class="row">
+        <button class="amber" id="runBundleBtn">Build Standalone V1.0N</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="launcherExtraStage">
+    <div class="card-hdr">
+      <strong style="color:#e2e8f0;font-size:13px;">Live Process &amp; Build Output Console</strong>
+      <span style="font-size:11px;color:#64748b;">Auto-polls every 2.5s</span>
+    </div>
+    <div class="console" id="logConsole">Ready. Click any launch button above to start.</div>
+  </div>
+<script>
+const logConsole = document.getElementById("logConsole");
+
+function setConsole(text, color) {
+  logConsole.style.color = color || "#94a3b8";
+  logConsole.textContent = text;
+  logConsole.scrollTop = logConsole.scrollHeight;
+}
+
+async function apiPost(endpoint, payload) {
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload || {})
+  });
+  return await res.json();
+}
+
+// --- Control Center Step 2 UI: Build Target Selectors & Headless Batch Solver ---
+(function initControlCenterStep2() {
+  if (document.getElementById("headlessSolverCard")) return;
+
+  // 1. Inject Build Target Selectors into Host & Sandbox cards
+  const hostLaunchBtn = document.getElementById("launchHostBtn");
+  const sbLaunchBtn = document.getElementById("launchSbBtn");
+
+  function createSelect(id) {
+    const sel = document.createElement("select");
+    sel.id = id;
+    sel.style.cssText = "background:#090d16;color:#f8fafc;border:1px solid #475569;border-radius:6px;padding:6px 8px;font-size:12px;width:100%;margin-bottom:4px;";
+    return sel;
+  }
+
+  const hostSel = createSelect("hostBuildSelect");
+  const sbSel = createSelect("sbBuildSelect");
+
+  if (hostLaunchBtn) hostLaunchBtn.parentElement.parentElement.insertBefore(hostSel, hostLaunchBtn.parentElement);
+  if (sbLaunchBtn) sbLaunchBtn.parentElement.parentElement.insertBefore(sbSel, sbLaunchBtn.parentElement);
+
+  // Override launch click handlers to pass the chosen script from the dropdown
+  if (hostLaunchBtn) {
+    hostLaunchBtn.onclick = async () => {
+      const targetScript = hostSel.value || "fdip_host.py";
+      setConsole(`Launching ${targetScript}...`, "#86efac");
+      const out = await apiPost("/api/start", { key: "host", script: targetScript, safe: false });
+      if (!out.ok) return setConsole("ERROR: " + out.error, "#fca5a5");
+      if (typeof focusOrOpenTab === "function") focusOrOpenTab("fdip_host_tab", out.url);
+      else if (out.status === "already_running" && out.url) window.open(out.url, "_blank");
+      refreshStatus();
+    };
+  }
+
+  const safeBtn = document.getElementById("launchSafeBtn");
+  if (safeBtn) {
+    safeBtn.onclick = async () => {
+      const targetScript = hostSel.value || "fdip_host.py";
+      setConsole(`Launching ${targetScript} in Safe Mode (Core Only)...`, "#fde68a");
+      const out = await apiPost("/api/start", { key: "host", script: targetScript, safe: true });
+      if (!out.ok) return setConsole("ERROR: " + out.error, "#fca5a5");
+      if (typeof focusOrOpenTab === "function") focusOrOpenTab("fdip_host_tab", out.url);
+      else if (out.status === "already_running" && out.url) window.open(out.url, "_blank");
+      refreshStatus();
+    };
+  }
+
+  if (sbLaunchBtn) {
+    sbLaunchBtn.onclick = async () => {
+      const targetScript = sbSel.value || "fdip_sandbox.py";
+      setConsole(`Launching ${targetScript}...`, "#7dd3fc");
+      const out = await apiPost("/api/start", { key: "sandbox", script: targetScript, safe: false });
+      if (!out.ok) return setConsole("ERROR: " + out.error, "#fca5a5");
+      if (typeof focusOrOpenTab === "function") focusOrOpenTab("fdip_sandbox_tab", out.url);
+      else if (out.status === "already_running" && out.url) window.open(out.url, "_blank");
+      refreshStatus();
+    };
+  }
+
+  // Keep dropdown options synced with /api/status without overwriting active user selection
+  function syncBuildDropdown(selEl, builds, fallback) {
+    const list = (builds && builds.length) ? builds : new Array(fallback);
+    const prev = selEl.value;
+    const key = list.join("|");
+    if (selEl.dataset.buildKey === key) return;
+    selEl.dataset.buildKey = key;
+    selEl.innerHTML = list.map(f => `<option value="${f}">${f}</option>`).join("");
+    if (prev && list.includes(prev)) selEl.value = prev;
+  }
+
+  const origFetch = window.fetch;
+  window.fetch = async function(url, opts) {
+    const res = await origFetch.apply(this, arguments);
+    if (typeof url === "string" && url === "/api/status") {
+      try {
+        const clone = res.clone();
+        const st = await clone.json();
+        syncBuildDropdown(hostSel, st.host_builds, "fdip_host.py");
+        syncBuildDropdown(sbSel, st.sandbox_builds, "fdip_sandbox.py");
+      } catch (e) {}
+    }
+    return res;
+  };
+
+  // 2. Build the Pure-CPU Headless Batch Sweep & Export Card
+  const extraStage = document.getElementById("launcherExtraStage");
+  if (!extraStage) return;
+
+  const hlCard = document.createElement("div");
+  hlCard.id = "headlessSolverCard";
+  hlCard.className = "card";
+  hlCard.innerHTML = `
+    <div class="card-hdr">
+      <strong style="color:#a855f7;font-size:15px;">4. Headless Batch Sweep &amp; Data Exporter (Zero-Browser CPU Mode)</strong>
+      <span class="pill" style="background:#3b0764;color:#e9d5ff;">PURE MATH</span>
+    </div>
+    <div class="desc">Run rapid &tau; = 2&pi; offset sweeps directly in Python without rendering overhead, rank the top offsets, and export coordinates.</div>
+    <div class="row">
+      <label style="font-size:11px;color:#94a3b8;">Target N: <input id="hlN" type="number" value="42" min="2" max="5000" style="width:68px;background:#090d16;color:#fff;border:1px solid #475569;border-radius:4px;padding:4px;" /></label>
+      <label style="font-size:11px;color:#94a3b8;">Unit r0: <input id="hlR0" type="number" value="12" step="0.5" style="width:60px;background:#090d16;color:#fff;border:1px solid #475569;border-radius:4px;padding:4px;" /></label>
+      <label style="font-size:11px;color:#94a3b8;">Bound R: <input id="hlR" type="number" value="160" step="5" style="width:68px;background:#090d16;color:#fff;border:1px solid #475569;border-radius:4px;padding:4px;" /></label>
+      <label style="font-size:11px;color:#94a3b8;">Steps: <input id="hlSteps" type="number" value="40" min="1" max="500" style="width:64px;background:#090d16;color:#fff;border:1px solid #475569;border-radius:4px;padding:4px;" /></label>
+      <label style="font-size:11px;color:#94a3b8;"><input id="hlBounded" type="checkbox" checked /> Bounded</label>
+    </div>
+    <div class="row">
+      <input id="hlRExpr" value="r_step * sqrt(n + offset)" placeholder="r(n) formula" style="flex:1;min-width:180px;background:#090d16;color:#e2e8f0;border:1px solid #475569;border-radius:4px;padding:5px 8px;font-family:monospace;font-size:11px;" />
+      <input id="hlTExpr" value="n * tau / (phi ** 2)" placeholder="theta(n) formula" style="flex:1;min-width:180px;background:#090d16;color:#e2e8f0;border:1px solid #475569;border-radius:4px;padding:5px 8px;font-family:monospace;font-size:11px;" />
+    </div>
+    <div class="row">
+      <button id="hlRunBtn" style="background:#9333ea;color:#fff;border:none;">Run Headless Sweep</button>
+      <button id="hlExportJsonBtn" disabled>Export Winner .JSON</button>
+      <button id="hlExportCsvBtn" disabled>Export Coordinates .CSV</button>
+    </div>
+    <div id="hlResultsBox" class="console" style="min-height:64px;">Configure parameters above and click Run Headless Sweep.</div>
+  `;
+  extraStage.parentElement.insertBefore(hlCard, extraStage);
+
+  let lastWinner = null;
+
+  document.getElementById("hlRunBtn").onclick = async () => {
+    const resBox = document.getElementById("hlResultsBox");
+    resBox.style.color = "#d8b4fe";
+    resBox.textContent = "Computing pure-math sweep across offsets...";
+
+    const payload = {
+      target_n: parseInt(document.getElementById("hlN").value, 10) || 42,
+      r0: parseFloat(document.getElementById("hlR0").value) || 12,
+      R: parseFloat(document.getElementById("hlR").value) || 160,
+      steps: parseInt(document.getElementById("hlSteps").value, 10) || 40,
+      step_size: 1.0 / Math.max(1, parseInt(document.getElementById("hlSteps").value, 10) || 40),
+      bounded: document.getElementById("hlBounded").checked,
+      r_expr: document.getElementById("hlRExpr").value.trim(),
+      theta_expr: document.getElementById("hlTExpr").value.trim()
+    };
+
+    const out = await apiPost("/api/headless_sweep", payload);
+    if (!out.ok || !out.top5 || !out.top5.length) {
+      resBox.style.color = "#fca5a5";
+      resBox.textContent = "Sweep failed or returned zero valid placements. Check formula syntax.";
+      return;
+    }
+
+    lastWinner = out.winner.at(0);
+    document.getElementById("hlExportJsonBtn").disabled = false;
+    document.getElementById("hlExportCsvBtn").disabled = false;
+
+    const lines = out.top5.map((row, idx) =>
+      `#${idx + 1} | Offset: ${row.offset.toFixed(4)} | Placed: ${row.placed}/${payload.target_n} | R_eff: ${row.r_eff} | Efficiency: ${row.eta_pct}%`
+    );
+    resBox.style.color = "#86efac";
+    resBox.textContent = "TOP 5 HEADLESS SWEEP RESULTS:\n" + lines.join("\n");
+  };
+
+  document.getElementById("hlExportJsonBtn").onclick = () => {
+    if (!lastWinner) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(lastWinner, null, 2)], { type: "application/json" }));
+    a.download = `fdip_headless_off_${lastWinner.offset}.json`;
+    a.click();
+  };
+
+  document.getElementById("hlExportCsvBtn").onclick = () => {
+    if (!lastWinner || !lastWinner.units) return;
+    const rows = new Array("index,x,y,r");
+    lastWinner.units.forEach((u, i) => rows.push(`${i},${u.x},${u.y},${u.r}`));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/csv" }));
+    a.download = `fdip_coords_off_${lastWinner.offset}.csv`;
+    a.click();
+  };
+})();
+
+
+async function refreshStatus() {
+  try {
+    const res = await fetch("/api/status");
+    const st = await res.json();
+    document.getElementById("envMeta").textContent =
+      `Python ${st.python} | Host Plugins: ${st.host_plugins} | Sandbox Modules: ${st.sandbox_plugins} | Path: ${st.base_dir}`;
+
+    const hPill = document.getElementById("hostPill");
+    if (st.procs.host.running) {
+      hPill.textContent = st.procs.host.url ? `LIVE (${st.procs.host.url.replace("http://", "")})` : "STARTING...";
+      hPill.className = "pill live";
+    } else {
+      hPill.textContent = st.has_host ? "OFFLINE" : "MISSING fdip_host.py";
+      hPill.className = "pill";
+    }
+
+    const sPill = document.getElementById("sbPill");
+    if (st.procs.sandbox.running) {
+      sPill.textContent = st.procs.sandbox.url ? `LIVE (${st.procs.sandbox.url.replace("http://", "")})` : "STARTING...";
+      sPill.className = "pill live";
+    } else {
+      sPill.textContent = st.has_sandbox ? "OFFLINE" : "MISSING fdip_sandbox.py";
+      sPill.className = "pill";
+    }
+
+    const combinedLogs = [];
+    if (st.procs.host.logs.length) combinedLogs.push("[HOST]\n" + st.procs.host.logs.join("\n"));
+    if (st.procs.sandbox.logs.length) combinedLogs.push("[SANDBOX]\n" + st.procs.sandbox.logs.join("\n"));
+    if (combinedLogs.length) setConsole(combinedLogs.join("\n\n"), "#cbd5e1");
+  } catch (e) {}
+}
+
+document.getElementById("launchHostBtn").onclick = async () => {
+  setConsole("Launching FDIP Simulator Host...", "#86efac");
+  const out = await apiPost("/api/start", { key: "host", script: "fdip_host.py", safe: false });
+  if (!out.ok) return setConsole("ERROR: " + out.error, "#fca5a5");
+  if (out.status === "already_running" && out.url);
+  focusOrOpenTab("fdip_host", out.url);
+  refreshStatus();
+};
+
+document.getElementById("launchSafeBtn").onclick = async () => {
+  setConsole("Launching FDIP Host in Safe Mode (Core Only)...", "#fde68a");
+  const out = await apiPost("/api/start", { key: "host", script: "fdip_host.py", safe: true });
+  if (!out.ok) return setConsole("ERROR: " + out.error, "#fca5a5");
+  if (out.status === "already_running" && out.url);
+  focusOrOpenTab("fdip_host", out.url);
+  refreshStatus();
+};
+
+document.getElementById("stopHostBtn").onclick = async () => {
+  await apiPost("/api/stop", { key: "host" });
+  refreshStatus();
+};
+
+document.getElementById("launchSbBtn").onclick = async () => {
+  setConsole("Launching FDIP Lite Module Sandbox...", "#7dd3fc");
+  const out = await apiPost("/api/start", { key: "sandbox", script: "fdip_sandbox.py", safe: false });
+  if (!out.ok) return setConsole("ERROR: " + out.error, "#fca5a5");
+  if (out.status === "already_running" && out.url);
+  focusOrOpenTab("fdip_sandbox", out.url);
+  refreshStatus();
+};
+
+document.getElementById("stopSbBtn").onclick = async () => {
+  await apiPost("/api/stop", { key: "sandbox" });
+  refreshStatus();
+};
+
+document.getElementById("runBundleBtn").onclick = async () => {
+  setConsole("Running versioned release bundler (bundle_fdip.py)...", "#fde68a");
+  const out = await apiPost("/api/bundle", {});
+  setConsole(out.output, out.ok ? "#86efac" : "#fca5a5");
+  refreshStatus();
+};
+
+const openTabs = {};
+
+function focOrOpenTab(tabName, url) {
+    if (!url) return;
+    const existing = openTabs[tabName];
+    if (existing && !existing.closed) {
+        existing.focus();
+        return;
+    }
+    const win = window.open(url, tabName);
+    if (win) {
+        openTabs[tabName] = win;
+        win.focus();
+    }
+} 
+
+document.getElementById("refreshBtn").onclick = refreshStatus;
+refreshStatus();
+setInterval(refreshStatus, 2500);
+</script>
+</body>
+</html>
+"""
+import math
+
+def run_headless_sweep(params):
+    target_n = int(params.get("target_n", 42))
+    r0 = float(params.get("r0", 12.0))
+    R = float(params.get("R", 160.0))
+    bounded = bool(params.get("bounded", True))
+    steps = int(params.get("steps", 40))
+    step_size = float(params.get("step_size", 0.025))
+    r_expr = params.get("r_expr", "r_step * sqrt(n + offset)")
+    t_expr = params.get("theta_expr", "n * tau / (phi ** 2)")
+
+    tau = math.tau
+    phi = (1.0 + math.sqrt(5.0)) / 2.0
+    r_step = 2.0 * r0
+    safe_math = {k: getattr(math, k) for k in dir(math) if not k.startswith("_")}
+    safe_math.update({"tau": tau, "phi": phi, "r0": r0, "R": R, "r_step": r_step})
+
+    r_code = compile(r_expr, "<r_expr>", "eval")
+    t_code = compile(t_expr, "<theta_expr>", "eval")
+
+    leaderboard = []
+    for s in range(steps):
+        offset = round(s * step_size, 6)
+        safe_math["offset"] = offset
+        placed = []
+        max_r = 0.0
+        for n in range(target_n * 4):
+            if len(placed) >= target_n:
+                break
+            safe_math["n"] = n
+            try:
+                rad = float(eval(r_code, {"__builtins__": {}}, safe_math))
+                ang = float(eval(t_code, {"__builtins__": {}}, safe_math))
+            except Exception:
+                break
+            x = rad * math.cos(ang)
+            y = rad * math.sin(ang)
+            if bounded and math.hypot(x, y) + r0 > R + 1e-6:
+                continue
+            if any(math.hypot(x - ux, y - uy) < (2.0 * r0) - 1e-5 for ux, uy, _ in placed):
+                continue
+            placed.append((x, y, r0))
+            max_r = max(max_r, math.hypot(x, y) + r0)
+
+        ref_r = R if bounded else max(max_r, r0)
+        eta = (len(placed) * (r0 ** 2)) / (ref_r ** 2) if ref_r > 0 else 0.0
+        leaderboard.append({
+            "offset": offset,
+            "placed": len(placed),
+            "r_eff": round(max_r, 3),
+            "eta_pct": round(eta * 100.0, 2),
+            "units": [{"x": round(x, 4), "y": round(y, 4), "r": r} for x, y, r in placed],
+        })
+
+class LauncherHandler(http.server.BaseHTTPRequestHandler):
+    def _send_json(self, payload, status=200):
+        raw = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        if self.path == "/api/status":
+            self._send_json(get_workspace_status())
+            return
+
+        raw = LAUNCHER_HTML.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        data = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+
+        if self.path == "/api/start":
+            extra = {"FDIP_SAFE_MODE": "1"} if data.get("safe") else None
+            self._send_json(start_managed_app(data.get("key", "host"), data.get("script", "fdip_host.py"), extra))
+            return
+
+        if self.path == "/api/stop":
+            self._send_json(stop_managed_app(data.get("key", "host")))
+            return
+
+        if self.path == "/api/bundle":
+            self._send_json(run_bundler_now())
+            return
+
+        if self.path == "/api/headless_sweep":
+            self._send_json(run_headless_sweep(data))
+            return
+
+    def log_message(self, format, *args):
+        pass
+
+
+def main():
+    with socketserver.TCPServer(("127.0.0.1", 0), LauncherHandler) as httpd:
+        port = httpd.server_address[1]
+        url = f"http://127.0.0.1:{port}"
+        print(f"FDIP Control Center running at {url}")
+        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            print("\nShutting down FDIP Control Center.")
+            for k in ("host", "sandbox"):
+                stop_managed_app(k)
+
+if __name__ == "__main__":
+    main()
+
