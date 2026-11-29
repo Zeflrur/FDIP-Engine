@@ -4,7 +4,7 @@
   const MODULE = {
     meta: {
       name: "ui_drawer_toggle",
-      version: "1.0.1",
+      version: "1.0.2",
       requires: new Array("addToolbarButton")
     },
 
@@ -135,6 +135,8 @@
       document.addEventListener("keydown", (e) => {
         const tag = (e.target && e.target.tagName) || "";
         if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        // core_ui_layout owns the H hotkey when it is loaded; two handlers would cancel each other out.
+        if (window._fdipCoreLayoutMounted) return;
         if (e.key === "h" || e.key === "H") {
           const btn = toggleBtnRef || Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Focus Mode") || b.textContent.includes("Show Controls"));
           toggleFocusMode(btn);

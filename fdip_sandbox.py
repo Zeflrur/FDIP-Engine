@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Zeflrur. Licensed under the MIT License (see LICENSE).
+# SPDX-License-Identifier: MIT
 import http.server
 import json
 import os
@@ -5,10 +7,38 @@ import re
 import socketserver
 import threading
 import webbrowser
+from urllib.parse import urlparse
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 HOST_PLUGIN_DIR = os.path.join(BASE_DIR, "plugins")
 SANDBOX_PLUGIN_DIR = os.path.join(BASE_DIR, "sandbox_plugins")
+
+# --- Local-only request guard -------------------------------------------------
+# These servers only ever talk to the page they serve on 127.0.0.1. Rejecting any
+# other Host/Origin stops "drive-by" requests from other websites you may have
+# open in the same browser (and DNS-rebinding tricks) from installing plugins.
+MAX_BODY_BYTES = 2 * 1024 * 1024
+_LOCAL_HOSTNAMES = ("127.0.0.1", "localhost")
+
+
+def request_is_local(headers):
+    host = headers.get("Host") or ""
+    if host.rsplit(":", 1)[0] not in _LOCAL_HOSTNAMES:
+        return False
+    origin = headers.get("Origin")
+    return origin is None or origin == "http://" + host
+
+
+def safe_plugin_name(raw):
+    name = re.sub(r"[^a-zA-Z0-9_-]", "_", str(raw or "")).strip("_")[:80]
+    return name or "plugin"
+
+
+def is_tombstone(code):
+    """Files the UI 'deletes' by overwriting them with a marker comment."""
+    head = (code or "").lstrip()[:40]
+    return head.startswith("// Deleted") or head.startswith("// removed")
+
 
 HTML_PAGE = r"""<!DOCTYPE html>
 <html lang="en">
@@ -279,53 +309,82 @@ loadSandboxPlugins();
 """
 
 class SandboxHandler(http.server.BaseHTTPRequestHandler):
-    def _send_json(self, payload, status=200):
-        raw = json.dumps(payload).encode("utf-8")
+    def _send_bytes(self, status, body, ctype):
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(raw)
+        self.wfile.write(body)
+
+    def _send_json(self, payload, status=200):
+        self._send_bytes(status, json.dumps(payload).encode("utf-8"), "application/json")
+
+    def _read_json(self):
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            raise ValueError("Content-Type must be application/json")
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            raise ValueError("Bad Content-Length")
+        if length <= 0 or length > MAX_BODY_BYTES:
+            raise ValueError("Request body missing or larger than 2 MB")
+        data = json.loads(self.rfile.read(length).decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("JSON object expected")
+        return data
+
+    def log_message(self, format, *args):
+        pass
 
     def do_GET(self):
-        if self.path == "/api/sandbox_plugins":
+        if not request_is_local(self.headers):
+            return self._send_json({"ok": False, "error": "Forbidden"}, 403)
+        path = urlparse(self.path).path
+
+        if path == "/api/sandbox_plugins":
             os.makedirs(SANDBOX_PLUGIN_DIR, exist_ok=True)
             items = []
             for fname in sorted(os.listdir(SANDBOX_PLUGIN_DIR)):
                 if fname.endswith(".js"):
                     with open(os.path.join(SANDBOX_PLUGIN_DIR, fname), "r", encoding="utf-8") as f:
-                        items.append({"name": fname[:-3], "code": f.read()})
-            self._send_json(items)
-            return
+                        code = f.read()
+                    # Tombstones stay listed: the Manage Loose Plugins UI filters them itself.
+                    items.append({"name": fname[:-3], "code": code})
+            return self._send_json(items)
 
-        raw = HTML_PAGE.encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(raw)))
-        self.end_headers()
-        self.wfile.write(raw)
+        if path.startswith("/api/"):
+            return self._send_json({"ok": False, "error": "Unknown endpoint"}, 404)
+
+        if path in ("/", "/index.html"):
+            return self._send_bytes(200, HTML_PAGE.encode("utf-8"), "text/html; charset=utf-8")
+
+        self._send_json({"ok": False, "error": "Not found"}, 404)
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length", 0))
-        data = json.loads(self.rfile.read(length).decode("utf-8"))
-        safe = re.sub(r"[^a-zA-Z0-9_-]", "_", data.get("name", "plugin"))
+        if not request_is_local(self.headers):
+            return self._send_json({"ok": False, "error": "Forbidden"}, 403)
+        path = urlparse(self.path).path
+        if path not in ("/api/install_sandbox_plugin", "/api/promote"):
+            return self._send_json({"ok": False, "error": "Unknown endpoint"}, 404)
+        try:
+            data = self._read_json()
+            safe = safe_plugin_name(data.get("name"))
+            code = data.get("code", "")
+            if not isinstance(code, str):
+                raise ValueError("'code' must be a string")
+            if path == "/api/install_sandbox_plugin":
+                folder, label = SANDBOX_PLUGIN_DIR, f"sandbox_plugins/{safe}.js"
+            else:
+                folder, label = HOST_PLUGIN_DIR, f"plugins/{safe}.js"
+            os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, f"{safe}.js"), "w", encoding="utf-8", newline="\n") as f:
+                f.write(code)
+            self._send_json({"ok": True, "saved": label})
+        except Exception as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
 
-        if self.path == "/api/install_sandbox_plugin":
-            os.makedirs(SANDBOX_PLUGIN_DIR, exist_ok=True)
-            with open(os.path.join(SANDBOX_PLUGIN_DIR, f"{safe}.js"), "w", encoding="utf-8") as f:
-                f.write(data.get("code", ""))
-            self._send_json({"ok": True})
-            return
-
-        if self.path == "/api/promote":
-            os.makedirs(HOST_PLUGIN_DIR, exist_ok=True)
-            with open(os.path.join(HOST_PLUGIN_DIR, f"{safe}.js"), "w", encoding="utf-8") as f:
-                f.write(data.get("code", ""))
-            self._send_json({"ok": True, "saved": f"plugins/{safe}.js"})
-            return
-
-    def log_message(self, format, *args):
-        pass
 
 def main():
     os.makedirs(SANDBOX_PLUGIN_DIR, exist_ok=True)
@@ -334,7 +393,7 @@ def main():
         url = f"http://127.0.0.1:{port}"
         print(f"FDIP Lite Sandbox running at {url}")
         if not os.environ.get("FDIP_NO_BROWSER"):
-          threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+            threading.Timer(0.4, lambda: webbrowser.open(url)).start()
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

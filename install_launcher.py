@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Zeflrur. Licensed under the MIT License (see LICENSE).
+# SPDX-License-Identifier: MIT
 import os
 import platform
 import stat

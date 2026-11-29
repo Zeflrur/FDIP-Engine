@@ -1,17 +1,5 @@
-const gutter = document.createElement("pre");
-    gutter.id = "sbLineGutter";
-    gutter.style.cssText = [
-      "margin:0",
-      "padding:10px 6px",
-      "background:#0f172a",
-      "color:#64748b",
-      "border:1px solid #334155",
-      "border-right:none",
-      "border-radius:6px 0 0 6px",
-      "font-family:monospace",
-      "font-size:12px",
-      "line-height:1.45",
-      "text-align:righ// Sandbox Upgrade: line_numbers_and_history.js (Trimmed Line Count + Fixed Height)
+// @visualTitle: Line Numbers And History
+// Sandbox Upgrade: line_numbers_and_history.js (Trimmed Line Count + Fixed Height)
 (function(SANDBOX) {
   const editor = SANDBOX.getEditor();
   const wrap = SANDBOX.getEditorWrap();
@@ -24,7 +12,20 @@ const gutter = document.createElement("pre");
     editor.style.minWidth = "0";
     editor.style.borderRadius = "0 6px 6px 0";
 
-t",
+    const gutter = document.createElement("pre");
+    gutter.id = "sbLineGutter";
+    gutter.style.cssText = [
+      "margin:0",
+      "padding:10px 6px",
+      "background:#0f172a",
+      "color:#64748b",
+      "border:1px solid #334155",
+      "border-right:none",
+      "border-radius:6px 0 0 6px",
+      "font-family:monospace",
+      "font-size:12px",
+      "line-height:1.45",
+      "text-align:right",
       "user-select:none",
       "overflow:hidden",
       "width:36px",

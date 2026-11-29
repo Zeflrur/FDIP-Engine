@@ -1,0 +1,282 @@
+# Copyright (c) 2026 Zeflrur. Licensed under the MIT License (see LICENSE).
+# SPDX-License-Identifier: MIT
+"""
+Repository health checks. Zero dependencies:   python3 -m unittest discover -s tests -v
+(Checks that need Node.js are skipped automatically if `node` is not installed.)
+"""
+import ast
+import http.client
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import socketserver
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+NODE = shutil.which("node")
+PLUGIN_DIRS = [os.path.join(ROOT, "plugins"), os.path.join(ROOT, "sandbox_plugins")]
+
+
+def read_text(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def load_module(name, filename):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, filename))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestSourceFiles(unittest.TestCase):
+    def test_python_files_parse(self):
+        for fn in ("fdip_host.py", "fdip_sandbox.py", "fdip_launcher.py", "bundle_fdip.py", "install_launcher.py"):
+            with open(os.path.join(ROOT, fn), encoding="utf-8") as f:
+                ast.parse(f.read(), filename=fn)
+
+    def test_no_case_insensitive_duplicate_plugin_names(self):
+        for folder in PLUGIN_DIRS:
+            names = [n.lower() for n in os.listdir(folder) if n.endswith(".js")]
+            self.assertEqual(len(names), len(set(names)), f"case-duplicate filenames in {folder}")
+
+    def test_no_tombstone_or_empty_plugin_files_committed(self):
+        for folder in PLUGIN_DIRS:
+            for n in os.listdir(folder):
+                if n.endswith(".js"):
+                    code = read_text(os.path.join(folder, n))
+                    self.assertTrue(code.strip(), f"{n} is empty")
+                    self.assertFalse(code.lstrip().startswith(("// Deleted", "// removed")), f"{n} is a tombstone")
+
+    def test_every_plugin_has_valid_javascript_syntax(self):
+        if not NODE:
+            self.skipTest("node not installed")
+        for folder in PLUGIN_DIRS:
+            for n in sorted(os.listdir(folder)):
+                if n.endswith(".js"):
+                    res = subprocess.run([NODE, "--check", os.path.join(folder, n)], capture_output=True, text=True)
+                    self.assertEqual(res.returncode, 0, f"{n}: {res.stderr.strip()[:300]}")
+
+    def test_host_plugins_follow_skeleton_contract(self):
+        import re
+        for n in os.listdir(PLUGIN_DIRS[0]):
+            code = read_text(os.path.join(PLUGIN_DIRS[0], n))
+            if "const MODULE" in code:
+                for needle in ("meta:", "validate(", "mount("):
+                    self.assertIn(needle, code, f"{n} is missing '{needle}'")
+                self.assertRegex(code, r'name\s*:\s*["\']' + re.escape(n[:-3]) + r'["\']', f"{n}: meta.name should match file name")
+
+    def test_sandbox_plugins_do_not_contain_raw_host_api_string(self):
+        needle = "window." + "FDIP"
+        for n in os.listdir(PLUGIN_DIRS[1]):
+            if n.endswith(".js") and n != "unified_sandbox_ui.js":   # the router itself has to mention it
+                code = read_text(os.path.join(PLUGIN_DIRS[1], n))
+                self.assertNotIn(needle, code, f"{n} would be mis-routed as a host plugin")
+
+
+class ServerHarness(unittest.TestCase):
+    """Starts a real handler on a random port in a background thread."""
+    handler = None
+    module = None
+
+    @classmethod
+    def start(cls, handler_cls):
+        cls.httpd = socketserver.TCPServer(("127.0.0.1", 0), handler_cls)
+        cls.port = cls.httpd.server_address[1]
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        if getattr(cls, "httpd", None):
+            cls.httpd.shutdown()
+            cls.httpd.server_close()
+
+    def request(self, method, path, body=None, headers=None, host=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        h = {"Host": host or f"127.0.0.1:{self.port}"}
+        h.update(headers or {})
+        conn.putrequest(method, path, skip_host=True)
+        for k, v in h.items():
+            conn.putheader(k, v)
+        data = None
+        if body is not None:
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            conn.putheader("Content-Length", str(len(data)))
+        conn.endheaders(data)
+        resp = conn.getresponse()
+        raw = resp.read()
+        conn.close()
+        return resp.status, raw
+
+
+class TestHostServer(ServerHarness):
+    @classmethod
+    def setUpClass(cls):
+        cls.module = load_module("fdip_host_t", "fdip_host.py")
+        cls.tmp = tempfile.mkdtemp()
+        cls.module.PLUGIN_DIR = cls.tmp
+        cls.start(cls.module.ModularHandler)
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    JSON = {"Content-Type": "application/json"}
+
+    def test_plugins_endpoint_accepts_query_string(self):
+        status, raw = self.request("GET", "/api/plugins?t=12345")
+        self.assertEqual(status, 200)
+        self.assertIsInstance(json.loads(raw), list)
+
+    def test_install_roundtrip_and_name_sanitising(self):
+        status, raw = self.request("POST", "/api/install_plugin", {"name": "../../evil name", "code": "// hi"}, self.JSON)
+        self.assertEqual(status, 200)
+        saved = json.loads(raw)["saved"]
+        self.assertTrue(os.path.isfile(os.path.join(self.tmp, saved)))
+        self.assertNotIn("..", saved)
+        self.assertNotIn("/", saved)
+
+    def test_tombstones_are_not_served(self):
+        self.request("POST", "/api/install_plugin", {"name": "gone", "code": "// removed"}, self.JSON)
+        _, raw = self.request("GET", "/api/plugins")
+        self.assertNotIn("gone", [p["name"] for p in json.loads(raw)])
+
+    def test_cross_site_post_is_rejected(self):
+        status, _ = self.request("POST", "/api/install_plugin", {"name": "x", "code": "1"},
+                                 {**self.JSON, "Origin": "https://evil.example"})
+        self.assertEqual(status, 403)
+
+    def test_foreign_host_header_is_rejected(self):
+        status, _ = self.request("GET", "/api/plugins", host="evil.example:80")
+        self.assertEqual(status, 403)
+
+    def test_non_json_content_type_is_rejected(self):
+        status, _ = self.request("POST", "/api/install_plugin", b'{"name":"x","code":"1"}', {"Content-Type": "text/plain"})
+        self.assertEqual(status, 400)
+
+    def test_unknown_endpoints_404(self):
+        self.assertEqual(self.request("GET", "/api/nope")[0], 404)
+        self.assertEqual(self.request("POST", "/api/nope", {}, self.JSON)[0], 404)
+
+    def test_safe_mode_serves_no_plugins(self):
+        self.request("POST", "/api/install_plugin", {"name": "p1", "code": "console.log(1)"}, self.JSON)
+        self.module.SAFE_MODE = True
+        try:
+            _, raw = self.request("GET", "/api/plugins")
+            self.assertEqual(json.loads(raw), [])
+        finally:
+            self.module.SAFE_MODE = False
+
+
+class TestSandboxServer(ServerHarness):
+    @classmethod
+    def setUpClass(cls):
+        cls.module = load_module("fdip_sandbox_t", "fdip_sandbox.py")
+        cls.tmp_sb, cls.tmp_host = tempfile.mkdtemp(), tempfile.mkdtemp()
+        cls.module.SANDBOX_PLUGIN_DIR, cls.module.HOST_PLUGIN_DIR = cls.tmp_sb, cls.tmp_host
+        cls.start(cls.module.SandboxHandler)
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(cls.tmp_sb, ignore_errors=True)
+        shutil.rmtree(cls.tmp_host, ignore_errors=True)
+
+    def test_promote_and_install_route_to_correct_folders(self):
+        j = {"Content-Type": "application/json"}
+        self.assertEqual(self.request("POST", "/api/promote", {"name": "a", "code": "1"}, j)[0], 200)
+        self.assertEqual(self.request("POST", "/api/install_sandbox_plugin", {"name": "b", "code": "2"}, j)[0], 200)
+        self.assertTrue(os.path.isfile(os.path.join(self.tmp_host, "a.js")))
+        self.assertTrue(os.path.isfile(os.path.join(self.tmp_sb, "b.js")))
+
+    def test_cross_site_post_is_rejected(self):
+        status, _ = self.request("POST", "/api/promote", {"name": "x", "code": "1"},
+                                 {"Content-Type": "application/json", "Origin": "https://evil.example"})
+        self.assertEqual(status, 403)
+
+
+class TestLauncher(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_module("fdip_launcher_t", "fdip_launcher.py")
+
+    def test_status_does_not_crash_and_lists_builds(self):
+        st = self.m.get_workspace_status()
+        self.assertIn("host_builds", st)
+        self.assertIn("sandbox_builds", st)
+
+    def test_script_names_are_whitelisted(self):
+        r = self.m.resolve_script
+        self.assertEqual(r("host", "fdip_host.py"), "fdip_host.py")
+        for bad in ("../evil.py", "/etc/passwd", "evil.py", "fdip_host.py; rm -rf", "fdip_sandbox.py"):
+            self.assertIsNone(r("host", bad), bad)
+        self.assertIsNone(r("bogus", "fdip_host.py"))
+
+    def test_expression_validator_accepts_builtin_presets(self):
+        for expr in ("r_step * sqrt(n + offset)", "n * tau / (phi ** 2)", "r_step * (1 + floor(n / 6) + offset)",
+                     "(n % 6) * (tau / 6) + floor(n / 6) * 0.25", "r_step * log(n + 2 + offset) * 2.1"):
+            self.m.validate_expression(expr, "t")
+
+    def test_expression_validator_rejects_code_execution_and_bombs(self):
+        for bad in ("__import__('os').system('echo hi')", "().__class__.__bases__", "[x for x in range(9)]",
+                    "open('f')", "9**9**9", "lambda: 1", "n.real", "sqrt(n, x=1)"):
+            with self.assertRaises((ValueError, SyntaxError), msg=bad):
+                self.m.validate_expression(bad, "t")
+
+    def test_headless_sweep_runs(self):
+        out = self.m.run_headless_sweep({"target_n": 12, "steps": 3, "r0": 10, "R": 80})
+        self.assertTrue(out["ok"])
+        self.assertEqual(len(out["winner"]), 1)
+        self.assertTrue(out["winner"][0]["units"])
+        self.assertNotIn("units", out["top5"][0])
+
+
+class TestBundler(unittest.TestCase):
+    def test_bundle_in_scratch_copy(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            for f in ("fdip_host.py", "fdip_sandbox.py"):
+                shutil.copy(os.path.join(ROOT, f), tmp)
+            shutil.copytree(os.path.join(ROOT, "plugins"), os.path.join(tmp, "plugins"))
+            shutil.copytree(os.path.join(ROOT, "sandbox_plugins"), os.path.join(tmp, "sandbox_plugins"))
+            # junk the bundler must refuse to bake in
+            for fname, text in (("gone.js", "// removed"),
+                                ("Step3_Series.js", "// duplicate by case\n(function(){})();"),
+                                ("tagged.js", "// @failedAutoDetect: true\n(function(){})();")):
+                with open(os.path.join(tmp, "plugins", fname), "w") as fh:
+                    fh.write(text)
+            bundler = load_module("bundle_t", "bundle_fdip.py")
+            res = bundler.bundle_target(tmp, "fdip_host.py", "plugins", "fdip_standalone.py", "fetchAndLoadPlugins();", "FDIP", "fdip_host")
+            self.assertNotIn("gone", res["plugins"])
+            self.assertNotIn("tagged", res["plugins"])
+            self.assertEqual(len([p for p in res["plugins"] if p.lower() == "step3_series"]), 1)
+            self.assertEqual(len(res["warnings"]) >= 2, True)
+            self.assertEqual(res["version"], f"V1.{len(res['plugins']):02d}")
+            with open(os.path.join(tmp, "fdip_standalone.py"), encoding="utf-8") as f:
+                ast.parse(f.read())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class TestKnownIssues(unittest.TestCase):
+    @unittest.skipUnless(NODE, "node not installed")
+    @unittest.expectedFailure
+    def test_clumping_never_overlaps_at_zero_tolerance(self):
+        """KNOWN BUG (roadmap 1.2): soft single-pass pushes leave overlaps. Remove @expectedFailure once the
+        rigid Gauss-Seidel solver lands - this test then guards it forever."""
+        res = subprocess.run([NODE, os.path.join(ROOT, "tests", "compaction_check.js")], capture_output=True, text=True)
+        data = json.loads(res.stdout.strip().splitlines()[-1])
+        for name, r in data.items():
+            self.assertLess(r["worstOverlapUnits"], 1e-3, f"{name}: {r}")
+
+
+if __name__ == "__main__":
+    unittest.main()

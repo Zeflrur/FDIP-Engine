@@ -1,4 +1,6 @@
- #!/usr/bin/env python3
+#!/usr/bin/env python3
+# Copyright (c) 2026 Zeflrur. Licensed under the MIT License (see LICENSE).
+# SPDX-License-Identifier: MIT
 """
 FDIP Control Center Launcher (fdip_launcher.py)
 -----------------------------------------------
@@ -16,9 +18,52 @@ import sys
 import threading
 import time
 import webbrowser
+import ast
+from urllib.parse import urlparse
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PYTHON_EXE = sys.executable
+
+# --- Local-only request guard -------------------------------------------------
+# These servers only ever talk to the page they serve on 127.0.0.1. Rejecting any
+# other Host/Origin stops "drive-by" requests from other websites you may have
+# open in the same browser (and DNS-rebinding tricks) from installing plugins.
+MAX_BODY_BYTES = 2 * 1024 * 1024
+_LOCAL_HOSTNAMES = ("127.0.0.1", "localhost")
+
+
+def request_is_local(headers):
+    host = headers.get("Host") or ""
+    if host.rsplit(":", 1)[0] not in _LOCAL_HOSTNAMES:
+        return False
+    origin = headers.get("Origin")
+    return origin is None or origin == "http://" + host
+
+
+def safe_plugin_name(raw):
+    name = re.sub(r"[^a-zA-Z0-9_-]", "_", str(raw or "")).strip("_")[:80]
+    return name or "plugin"
+
+
+def is_tombstone(code):
+    """Files the UI 'deletes' by overwriting them with a marker comment."""
+    head = (code or "").lstrip()[:40]
+    return head.startswith("// Deleted") or head.startswith("// removed")
+
+
+# Only these script names may be launched (plain filenames in this folder, never paths).
+SCRIPT_NAME_RE = re.compile(r"^fdip_(host|sandbox)[A-Za-z0-9_.-]*\.py$")
+
+
+def resolve_script(key, name):
+    if key not in ("host", "sandbox"):
+        return None
+    if not isinstance(name, str) or name != os.path.basename(name):
+        return None
+    m = SCRIPT_NAME_RE.match(name)
+    if not m or m.group(1) != key:
+        return None
+    return name if os.path.isfile(os.path.join(BASE_DIR, name)) else None
 
 MANAGED_PROCS = {
     "host": {"proc": None, "url": None, "logs": []},
@@ -41,6 +86,9 @@ def _stream_output(key, pipe):
         pass
 
 def start_managed_app(key, script_name, extra_env=None):
+    script_name = resolve_script(key, script_name)
+    if script_name is None:
+        return {"ok": False, "error": "Refused: not a launchable FDIP script."}
     info = MANAGED_PROCS[key]
     if info["proc"] and info["proc"].poll() is None:
         if info["url"]:
@@ -115,7 +163,7 @@ def get_workspace_status():
     host_builds = sorted(
         f for f in os.listdir(BASE_DIR) if f.startswith(f"fdip_host") and f.endswith(".py")
     )
-    sandbox_builds+= sorted(
+    sandbox_builds = sorted(
         f for f in os.listdir(BASE_DIR) if f.startswith(f"fdip_sandbox") and f.endswith(".py")
     )
 
@@ -128,6 +176,8 @@ def get_workspace_status():
         "has_sandbox": os.path.exists(os.path.join(BASE_DIR, "fdip_sandbox.py")),
         "has_bundler": os.path.exists(os.path.join(BASE_DIR, "bundle_fdip.py")),
         "procs": status,
+        "host_builds": host_builds,
+        "sandbox_builds": sandbox_builds,
 
     
     }
@@ -506,12 +556,43 @@ setInterval(refreshStatus, 2500);
 """
 import math
 
+_SAFE_NAMES = {"n", "offset", "r0", "R", "r_step", "tau", "phi"}
+_SAFE_FUNCS = {k for k in dir(math) if not k.startswith("_") and callable(getattr(math, k))}
+_SAFE_BINOPS = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow)
+
+
+def validate_expression(expr, label):
+    """Allow only arithmetic, numbers, known variables and math functions."""
+    if not isinstance(expr, str) or not expr.strip() or len(expr) > 200:
+        raise ValueError(f"{label}: expression missing or longer than 200 characters")
+    tree = ast.parse(expr.strip(), mode="eval")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Expression):
+            continue
+        if isinstance(node, ast.BinOp) and isinstance(node.op, _SAFE_BINOPS):
+            if isinstance(node.op, ast.Pow) and any(isinstance(x, ast.Pow) for x in ast.walk(node.right)):
+                raise ValueError(f"{label}: nested exponents are not allowed")
+            continue
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            continue
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and abs(node.value) <= 1e6:
+            continue
+        if isinstance(node, ast.Name) and (node.id in _SAFE_NAMES or node.id in _SAFE_FUNCS):
+            continue
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _SAFE_FUNCS and not node.keywords:
+            continue
+        if isinstance(node, (ast.Load, ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow, ast.USub, ast.UAdd)):
+            continue
+        raise ValueError(f"{label}: '{type(node).__name__}' is not allowed")
+    return tree
+
+
 def run_headless_sweep(params):
-    target_n = int(params.get("target_n", 42))
+    target_n = max(1, min(500, int(params.get("target_n", 42))))
     r0 = float(params.get("r0", 12.0))
     R = float(params.get("R", 160.0))
     bounded = bool(params.get("bounded", True))
-    steps = int(params.get("steps", 40))
+    steps = max(1, min(400, int(params.get("steps", 40))))
     step_size = float(params.get("step_size", 0.025))
     r_expr = params.get("r_expr", "r_step * sqrt(n + offset)")
     t_expr = params.get("theta_expr", "n * tau / (phi ** 2)")
@@ -522,8 +603,8 @@ def run_headless_sweep(params):
     safe_math = {k: getattr(math, k) for k in dir(math) if not k.startswith("_")}
     safe_math.update({"tau": tau, "phi": phi, "r0": r0, "R": R, "r_step": r_step})
 
-    r_code = compile(r_expr, "<r_expr>", "eval")
-    t_code = compile(t_expr, "<theta_expr>", "eval")
+    r_code = compile(validate_expression(r_expr, "r(n)"), "<r_expr>", "eval")
+    t_code = compile(validate_expression(t_expr, "theta(n)"), "<theta_expr>", "eval")
 
     leaderboard = []
     for s in range(steps):
@@ -559,50 +640,71 @@ def run_headless_sweep(params):
             "units": [{"x": round(x, 4), "y": round(y, 4), "r": r} for x, y, r in placed],
         })
 
+    # Best layouts first: highest efficiency, then most units placed.
+    leaderboard.sort(key=lambda row: (row["eta_pct"], row["placed"]), reverse=True)
+    top5 = [{k: v for k, v in row.items() if k != "units"} for row in leaderboard[:5]]
+    ok = bool(leaderboard) and leaderboard[0]["placed"] > 0
+    return {"ok": ok, "top5": top5, "winner": leaderboard[:1], "sweeps": len(leaderboard)}
+
+
 class LauncherHandler(http.server.BaseHTTPRequestHandler):
-    def _send_json(self, payload, status=200):
-        raw = json.dumps(payload).encode("utf-8")
+    def _send_bytes(self, status, body, ctype):
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(raw)
+        self.wfile.write(body)
 
-    def do_GET(self):
-        if self.path == "/api/status":
-            self._send_json(get_workspace_status())
-            return
+    def _send_json(self, payload, status=200):
+        self._send_bytes(status, json.dumps(payload).encode("utf-8"), "application/json")
 
-        raw = LAUNCHER_HTML.encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(raw)))
-        self.end_headers()
-        self.wfile.write(raw)
-
-    def do_POST(self):
-        length = int(self.headers.get("Content-Length", 0))
-        data = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
-
-        if self.path == "/api/start":
-            extra = {"FDIP_SAFE_MODE": "1"} if data.get("safe") else None
-            self._send_json(start_managed_app(data.get("key", "host"), data.get("script", "fdip_host.py"), extra))
-            return
-
-        if self.path == "/api/stop":
-            self._send_json(stop_managed_app(data.get("key", "host")))
-            return
-
-        if self.path == "/api/bundle":
-            self._send_json(run_bundler_now())
-            return
-
-        if self.path == "/api/headless_sweep":
-            self._send_json(run_headless_sweep(data))
-            return
+    def _read_json(self):
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            raise ValueError("Content-Type must be application/json")
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            raise ValueError("Bad Content-Length")
+        if length <= 0 or length > MAX_BODY_BYTES:
+            raise ValueError("Request body missing or larger than 2 MB")
+        data = json.loads(self.rfile.read(length).decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("JSON object expected")
+        return data
 
     def log_message(self, format, *args):
         pass
+
+    def do_GET(self):
+        if not request_is_local(self.headers):
+            return self._send_json({"ok": False, "error": "Forbidden"}, 403)
+        path = urlparse(self.path).path
+        if path == "/api/status":
+            return self._send_json(get_workspace_status())
+        if path in ("/", "/index.html"):
+            return self._send_bytes(200, LAUNCHER_HTML.encode("utf-8"), "text/html; charset=utf-8")
+        self._send_json({"ok": False, "error": "Not found"}, 404)
+
+    def do_POST(self):
+        if not request_is_local(self.headers):
+            return self._send_json({"ok": False, "error": "Forbidden"}, 403)
+        path = urlparse(self.path).path
+        try:
+            data = self._read_json() if int(self.headers.get("Content-Length", 0) or 0) else {}
+            if path == "/api/start":
+                extra = {"FDIP_SAFE_MODE": "1"} if data.get("safe") else None
+                return self._send_json(start_managed_app(data.get("key", "host"), data.get("script", "fdip_host.py"), extra))
+            if path == "/api/stop":
+                return self._send_json(stop_managed_app(data.get("key", "host")))
+            if path == "/api/bundle":
+                return self._send_json(run_bundler_now())
+            if path == "/api/headless_sweep":
+                return self._send_json(run_headless_sweep(data))
+            self._send_json({"ok": False, "error": "Unknown endpoint"}, 404)
+        except Exception as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
 
 
 def main():

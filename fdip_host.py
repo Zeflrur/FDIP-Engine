@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Zeflrur. Licensed under the MIT License (see LICENSE).
+# SPDX-License-Identifier: MIT
 """
 FDIP Modular Host & Live Software Updater (fdip_host.py)
 --------------------------------------------------------
@@ -16,8 +18,38 @@ import socketserver
 import sys
 import threading
 import webbrowser
+from urllib.parse import urlparse
 
 PLUGIN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plugins")
+# Safe mode (set by the launcher): serve the core simulator with no plugins.
+SAFE_MODE = bool(os.environ.get("FDIP_SAFE_MODE"))
+
+# --- Local-only request guard -------------------------------------------------
+# These servers only ever talk to the page they serve on 127.0.0.1. Rejecting any
+# other Host/Origin stops "drive-by" requests from other websites you may have
+# open in the same browser (and DNS-rebinding tricks) from installing plugins.
+MAX_BODY_BYTES = 2 * 1024 * 1024
+_LOCAL_HOSTNAMES = ("127.0.0.1", "localhost")
+
+
+def request_is_local(headers):
+    host = headers.get("Host") or ""
+    if host.rsplit(":", 1)[0] not in _LOCAL_HOSTNAMES:
+        return False
+    origin = headers.get("Origin")
+    return origin is None or origin == "http://" + host
+
+
+def safe_plugin_name(raw):
+    name = re.sub(r"[^a-zA-Z0-9_-]", "_", str(raw or "")).strip("_")[:80]
+    return name or "plugin"
+
+
+def is_tombstone(code):
+    """Files the UI 'deletes' by overwriting them with a marker comment."""
+    head = (code or "").lstrip()[:40]
+    return head.startswith("// Deleted") or head.startswith("// removed")
+
 
 HTML_APP = r"""<!DOCTYPE html>
 <html lang="en">
@@ -372,21 +404,35 @@ window.FDIP = {
   addToolbarButton: (label, onClick, className = "") => {
     const btn = document.createElement("button");
     btn.textContent = label;
+    btn.dataset.fdipLabel = label;
     if (className) btn.className = className;
     btn.addEventListener("click", onClick);
-    document.getElementById("pluginToolbar").appendChild(btn);
+    const bar = document.getElementById("pluginToolbar");
+    // Re-registering the same label (e.g. after a hot reload) replaces the old button.
+    const old = Array.from(bar.children).find(b => b.dataset && b.dataset.fdipLabel === label);
+    if (old) old.replaceWith(btn); else bar.appendChild(btn);
     return btn;
   },
   addCompletionAction: (label, onClick, className = "success") => {
     const btn = document.createElement("button");
     btn.textContent = label;
     if (className) btn.className = className;
+    btn.dataset.fdipLabel = label;
     btn.addEventListener("click", onClick);
     const bar = document.getElementById("promptActions");
-    bar.insertBefore(btn, document.getElementById("dismissPromptBtn"));
+    const old = Array.from(bar.children).find(b => b.dataset && b.dataset.fdipLabel === label);
+    if (old) old.replaceWith(btn); else bar.insertBefore(btn, document.getElementById("dismissPromptBtn"));
     return btn;
   },
-  onSweepComplete: (fn) => { pluginHooks.onSweepComplete.push(fn); },
+  // `key` lets a plugin name its hook; by default the function's source is the key,
+  // so a hot-reloaded plugin replaces its old hook instead of running twice.
+  onSweepComplete: (fn, key) => {
+    const k = key || String(fn);
+    const list = pluginHooks.onSweepComplete;
+    const i = list.findIndex(h => h._fdipKey === k);
+    fn._fdipKey = k;
+    if (i >= 0) list[i] = fn; else list.push(fn);
+  },
   openPluginModal: (htmlContent) => {
     const body = document.getElementById("pluginModalBody");
     body.innerHTML = htmlContent;
@@ -926,50 +972,86 @@ fetchAndLoadPlugins();
 
 
 class ModularHandler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        if self.path == "/api/plugins":
-            os.makedirs(PLUGIN_DIR, exist_ok=True)
-            plugins = []
-            for fname in sorted(os.listdir(PLUGIN_DIR)):
-                if fname.endswith(".js"):
-                    fpath = os.path.join(PLUGIN_DIR, fname)
-                    with open(fpath, "r", encoding="utf-8") as f:
-                        plugins.append({"name": fname[:-3], "code": f.read()})
-            payload = json.dumps(plugins).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(payload)
-            return
-
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+    def _send_bytes(self, status, body, ctype):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(HTML_APP.encode("utf-8"))
+        self.wfile.write(body)
 
-    def do_POST(self):
-        if self.path == "/api/install_plugin":
+    def _send_json(self, payload, status=200):
+        self._send_bytes(status, json.dumps(payload).encode("utf-8"), "application/json")
+
+    def _read_json(self):
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            raise ValueError("Content-Type must be application/json")
+        try:
             length = int(self.headers.get("Content-Length", 0))
-            raw = self.rfile.read(length).decode("utf-8")
-            try:
-                data = json.loads(raw)
-                safe_name = re.sub(r"[^a-zA-Z0-9_-]", "_", data.get("name", "plugin"))
-                code = data.get("code", "")
-                os.makedirs(PLUGIN_DIR, exist_ok=True)
-                fpath = os.path.join(PLUGIN_DIR, f"{safe_name}.js")
-                with open(fpath, "w", encoding="utf-8") as f:
-                    f.write(code)
-                resp = json.dumps({"ok": True, "saved": f"{safe_name}.js"}).encode("utf-8")
-                self.send_response(200)
-            except Exception as exc:
-                resp = json.dumps({"ok": False, "error": str(exc)}).encode("utf-8")
-                self.send_response(400)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(resp)
+        except ValueError:
+            raise ValueError("Bad Content-Length")
+        if length <= 0 or length > MAX_BODY_BYTES:
+            raise ValueError("Request body missing or larger than 2 MB")
+        data = json.loads(self.rfile.read(length).decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("JSON object expected")
+        return data
 
     def log_message(self, format, *args):
         pass
+
+    def do_GET(self):
+        if not request_is_local(self.headers):
+            return self._send_json({"ok": False, "error": "Forbidden"}, 403)
+        path = urlparse(self.path).path
+
+        if path == "/api/plugins":
+            plugins = []
+            if not SAFE_MODE:
+                os.makedirs(PLUGIN_DIR, exist_ok=True)
+                for fname in sorted(os.listdir(PLUGIN_DIR)):
+                    if fname.endswith(".js"):
+                        with open(os.path.join(PLUGIN_DIR, fname), "r", encoding="utf-8") as f:
+                            code = f.read()
+                        if not is_tombstone(code):
+                            plugins.append({"name": fname[:-3], "code": code})
+            return self._send_json(plugins)
+
+        if path.startswith("/api/"):
+            return self._send_json({"ok": False, "error": "Unknown endpoint"}, 404)
+
+        if path in ("/", "/index.html"):
+            page = HTML_APP
+            if SAFE_MODE:
+                banner = ("<script>window.FDIP_SAFE_MODE=true;document.addEventListener('DOMContentLoaded',function(){"
+                          "var b=document.createElement('div');b.textContent='SAFE MODE - plugins disabled';"
+                          "b.style.cssText='position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:99999;"
+                          "background:#78350f;color:#fde68a;padding:2px 12px;font:700 11px system-ui;border-radius:0 0 6px 6px;';"
+                          "document.body.appendChild(b);});</script>")
+                page = page.replace("</head>", banner + "</head>", 1)
+            return self._send_bytes(200, page.encode("utf-8"), "text/html; charset=utf-8")
+
+        self._send_json({"ok": False, "error": "Not found"}, 404)
+
+    def do_POST(self):
+        if not request_is_local(self.headers):
+            return self._send_json({"ok": False, "error": "Forbidden"}, 403)
+        path = urlparse(self.path).path
+        if path != "/api/install_plugin":
+            return self._send_json({"ok": False, "error": "Unknown endpoint"}, 404)
+        try:
+            data = self._read_json()
+            safe_name = safe_plugin_name(data.get("name"))
+            code = data.get("code", "")
+            if not isinstance(code, str):
+                raise ValueError("'code' must be a string")
+            os.makedirs(PLUGIN_DIR, exist_ok=True)
+            with open(os.path.join(PLUGIN_DIR, f"{safe_name}.js"), "w", encoding="utf-8", newline="\n") as f:
+                f.write(code)
+            self._send_json({"ok": True, "saved": f"{safe_name}.js"})
+        except Exception as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
 
 
 def main():
@@ -982,6 +1064,8 @@ def main():
         url = f"http://127.0.0.1:{port}"
         print(f"FDIP Modular Host running at {url}")
         print(f"Plugin directory: {PLUGIN_DIR}")
+        if SAFE_MODE:
+            print("SAFE MODE: plugins are disabled.")
         if not os.environ.get("FDIP_NO_BROWSER"):
           threading.Timer(0.6, lambda: webbrowser.open(url)).start()
         try:
