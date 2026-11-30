@@ -23,7 +23,7 @@ from urllib.parse import urlparse
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PYTHON_EXE = sys.executable
-VERSION = "0.2.2"
+VERSION = "0.3.0"
 
 # --- Local-only request guard -------------------------------------------------
 # These servers only ever talk to the page they serve on 127.0.0.1. Rejecting any

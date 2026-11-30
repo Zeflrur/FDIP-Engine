@@ -84,7 +84,7 @@ python3 install_launcher.py     # create a desktop / app-menu shortcut (Linux/St
 })(typeof FDIP !== "undefined" ? FDIP : window.FDIP);
 ```
 
-Host API highlights: `getLeader`, `getSessions`, `getConfig`, `registerFormula`, `addToolbarButton`, `addCompletionAction`, `onSweepComplete`, `openPluginModal` / `closePluginModal`, `theoreticalMinRadius`. Re-registering a toolbar button with the same label replaces it, and `onSweepComplete(fn, key)` replaces a hook with the same key, so hot reloads never duplicate things.
+Host API highlights: `getLeader`, `getSessions`, `getConfig`, `registerFormula`, `addToolbarButton`, `addCompletionAction`, `onSweepComplete`, `openPluginModal` / `closePluginModal`, `theoreticalMinRadius` / `theoreticalRadiusFor`, and the shared drawing helpers `getContainerOutline`, `renderLayout`, `fitCanvas`, `watchCanvas` (draw through these and your plugin automatically handles every container shape, resizing and high-DPI screens). Re-registering a toolbar button with the same label replaces it, and `onSweepComplete(fn, key)` replaces a hook with the same key, so hot reloads never duplicate things.
 
 Paste your plugin into the Sandbox to validate it, then use **Push to FDIP Host**. Never write the literal string `window.FDIP` inside a *sandbox* upgrade (split it as `"window." + "FDIP"`), or the router will treat it as a host plugin.
 
@@ -96,10 +96,9 @@ Paste your plugin into the Sandbox to validate it, then use **Push to FDIP Host*
 
 ## Known issues
 
-- Viewports can stretch circles into ovals (roadmap 1.1, next).
-- Replay and results draw circular containers only; hexagon, square and custom outlines are not shown yet (roadmap 1.2).
-- Replay zooms out to the dashed `R_theo` ring, which is looser than best-known packings at small N (roadmap 1.1 / 2.2).
-- Inward clumping only slides units straight toward the centre, so it will not rearrange a layout sideways to squeeze out more space.
+- The slow-motion replay labels measured positions with the formula text; after clumping the two can differ slightly (roadmap 1.3).
+- The R_theo reference is still a rough estimate, looser than best-known packings at small N (roadmap 2.2).
+- Inward clumping slides units straight toward the centre only, so it will not rearrange a layout sideways to squeeze out more space.
 
 ## License
 

@@ -1,6 +1,6 @@
 # FDIP Engine - Roadmap
 
-**Author & Maintainer:** Zeflrur. Updated 2026-11-29 (v0.2.2). License: AGPL-3.0-or-later.
+**Author & Maintainer:** Zeflrur. Updated 2026-11-30 (v0.3.0). License: AGPL-3.0-or-later.
 
 **Vision:** a general, formula-driven layout engine: any unit shape, any container, any growth algorithm, extensible by small plugins, running anywhere with nothing to install, with a community that can share work safely.
 
@@ -13,9 +13,9 @@ Size key: **S** = one small patch, **M** = a few hundred lines, **L** = touches 
 | Note | Where it went |
 |---|---|
 | Sidebar tab showed through the Results popup | **Fixed in 0.2.1** (regression test added) |
-| Replay only works with circle containers | **1.2** |
+| Replay only works with circle containers | **1.2 - fixed in 0.3.0** |
 | Choose either "container size -> fit as many units as possible" or "number of units -> smallest container" | **2.1 Solve Mode** |
-| Circles drawn as ovals | **1.1** |
+| Circles drawn as ovals | **1.1 - fixed in 0.3.0** |
 | Plugin hub must never serve unverified code; previews, badges, security team | **Tier 4** (maintainer's design) |
 | MIT could be used to close the software | **Switched to AGPL-3.0-or-later (0.2.2)**; follow-ups in section "Licensing & policy" |
 
@@ -27,17 +27,18 @@ Size key: **S** = one small patch, **M** = a few hundred lines, **L** = touches 
 | 0.2.0 | Launcher buttons fixed, free-port fallback, menus no longer grow, sidebar tab, real `#sidebar` lookup, sandbox override/loose-plugin buttons, **overlap-free clumping solver**, real-browser tests |
 | 0.2.1 | Sidebar tab no longer draws over popups |
 | 0.2.2 | **AGPL-3.0-or-later** headers everywhere (tests enforce them); bundler summary bug fixed |
+| 0.3.0 | **Rendering foundation (1.1 + 1.2):** round circles at any size and on HiDPI, real outlines for hexagon/square/custom containers in viewports, results and replay, shared renderer API for plugins, R_theo no longer inflated by Gen-1 fillers, accurate polygon clicking |
 
 ---
 
-## Tier 1 - Rendering foundation (recommended next)
+## Tier 1 - Rendering foundation (1.1 and 1.2 done in 0.3.0)
 
 Everything later (Solve Mode, non-circle units, README screenshots) is drawn by this code, so it comes first.
 
 | # | Item | Size | Notes |
 |---|---|---|---|
-| 1.1 | **Square, undistorted canvases.** `aspect_and_zoom_fix.js`: canvas pixel size follows its card via `ResizeObserver`; one uniform scale `min(W,H) / (2*maxR)`; replay zoom `1.15 * max(rEff, R)`; "Show R_theo" toggle, off by default | M | Ovals confirmed in a real screenshot at 1280x800 |
-| 1.2 | **Container-aware rendering.** New host API `getContainerOutline()` returning `{shape, R, vertices}` (circle has no vertices; square / hexagon / custom polygon reuse `getContainerVertices`). Results, Replay and Graph draw the real outline; circular `R_eff` / `R_theo` rings are replaced for non-circle containers by area-based references the host already computes | M | Do together with 1.1 |
+| 1.1 | **DONE (0.3.0)** - **Square, undistorted canvases.** `aspect_and_zoom_fix.js`: canvas pixel size follows its card via `ResizeObserver`; one uniform scale `min(W,H) / (2*maxR)`; replay zoom `1.15 * max(rEff, R)`; "Show R_theo" toggle, off by default | M | Ovals confirmed in a real screenshot at 1280x800 |
+| 1.2 | **DONE (0.3.0)** - **Container-aware rendering.** New host API `getContainerOutline()` returning `{shape, R, vertices}` (circle has no vertices; square / hexagon / custom polygon reuse `getContainerVertices`). Results, Replay and Graph draw the real outline; circular `R_eff` / `R_theo` rings are replaced for non-circle containers by area-based references the host already computes | M | Do together with 1.1 |
 | 1.3 | **Replay from the final solved coordinates.** Read post-snap, post-clumping `(x, y, r)`; show measured distance/angle next to the formula; Gen 1+ speed slider and "Jump to Gen 1+" | M | Today the readout labels measured values with the formula text |
 | 1.4 | **UI cleanup.** Merge `ui_drawer_toggle` into `core_ui_layout`; explicit button groups (`addToolbarButton(label, fn, {group})`) instead of label matching; dock Spacing & Compaction in the sidebar; remove "Step 2A/2B/2C/3" wording from user text | M | |
 | 1.5 | **README screenshots / short capture** produced in the real browser so they match the app ✦ | S | After 1.1 |
@@ -84,7 +85,7 @@ Both modes respect signed tolerance and clumping; the ledger records mode, free 
 | 19 | 5.077 | 4.864 | 0.29 |
 | 37 | 6.887 | 6.759 | 0.37 |
 
-The fixed +0.5 overshoots at small N, so the ring is not a true minimum, and the right offset grows slowly with N. Solve Mode Fit (2.1 B) will give an actual measured minimum to calibrate against.
+(Update 0.3.0: a second, bigger cause of an exaggerated ring was found and fixed: the formula was given every unit including tiny Gen-1 fillers; it now uses the area-equivalent count of full-size units.) The fixed +0.5 overshoots at small N, so the ring is not a true minimum, and the right offset grows slowly with N. Solve Mode Fit (2.1 B) will give an actual measured minimum to calibrate against.
 
 ## Tier 3 - Geometry, forces, export, host features
 
@@ -193,7 +194,7 @@ Decided by the maintainer in 0.2.2: the code is under the **GNU AGPL v3.0 or lat
 | L.5 | **`LICENSE` file**: use the official AGPL-3.0 text from gnu.org. It is intentionally not included in release zips from this project's assistants | Maintainer's copy is authoritative |
 
 ## Recommended order
-1. **1.1 + 1.2** (undistorted canvases and container-aware rendering), then **1.5** screenshots and **1.6** About dialog.
+1. **1.5** README screenshots and **1.6** About dialog (the rendering foundation makes good screenshots possible now).
 2. **4.12 and 4.5** (repo hygiene and "Report a problem") as soon as the repo is public; **L.1-L.2** decisions; **4.6** start the forum on GitHub Discussions.
 3. **2.1 Phase A and B** (Solve Mode for circle containers).
 4. **5.1** speed work, **1.3** replay from solved coordinates, **1.4** UI cleanup.

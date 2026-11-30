@@ -5,8 +5,8 @@
   const MODULE = {
     meta: {
       name: "step3_series",
-      version: "1.0.0",
-      requires: new Array("getLeader", "getConfig", "theoreticalMinRadius", "addToolbarButton", "openPluginModal")
+      version: "1.0.1",
+      requires: new Array("getLeader", "getConfig", "theoreticalMinRadius", "theoreticalRadiusFor", "addToolbarButton", "openPluginModal")
     },
 
     validate(api) {
@@ -93,7 +93,7 @@
           unitCount: w.units.length,
           etaPct: Number(((w.eta || 0) * 100).toFixed(2)),
           rEff: Number((w.rEff || 0).toFixed(2)),
-          rTheo: Number(api.theoreticalMinRadius(w.units.length, r0).toFixed(2)),
+          rTheo: Number(api.theoreticalRadiusFor(w.units).toFixed(2)),
           config: cfg,
           units: w.units
         };

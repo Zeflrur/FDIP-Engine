@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0 - 2026-11-30
+
+Rendering foundation (roadmap 1.1 + 1.2). Verified by measuring real pixels in a headless browser.
+
+### Fixed
+- **Circles were drawn as ovals.** Each viewport canvas had a fixed 340x240 pixel buffer that CSS stretched to the card width (about 2.6x too wide at 1280x800). The buffer now matches the on-screen size, so circles, squares and hexagons keep their true proportions (measured: circle 1.00, square 1.00, hexagon 1.153 vs. the true 1.155) at any window size. Output is also sharp on high-DPI screens.
+- **R_theo was wildly overestimated** (668 vs. an achieved radius of 160 in one run) because the formula was fed every unit, including the thousands of tiny Gen-1 interstitial fillers, as if each were full-size. It now uses the area-equivalent number of full-size units (same run: 145, ratio 1.1x). New `theoreticalRadiusFor(units)`; the dashed R_theo ring, replay and blueprint export all use it.
+- **Click-to-draw polygon points landed in the wrong place** whenever the canvas was stretched or the view scale differed from the click maths; clicks now map exactly, and the view no longer jumps while a custom polygon is being clicked out.
+- **Square containers had their corners clipped** in the viewports; the view now fits the container's true extent.
+- **Results, Replay and the efficiency graph were distorted** inside popups (fixed-size canvases squeezed by CSS); all now size to their box.
+- Results no longer wipes the replay frame when the window is resized or the R_theo toggle is used (the replay owns the shared canvas).
+
+### Added
+- **Container-aware results and replay.** Hexagon, square and custom containers are drawn with their real outline everywhere. For non-circular containers the circle-only rings and the R_theo metrics are replaced by the container's shape and area.
+- **"Show R_theo ring" toggle** (off by default). The view zooms to the container and the achieved layout; the R_theo ring only widens it when switched on.
+- Viewport canvases are now square when the card is wide enough (never taller than 60 % of the window).
+- **New host API for plugins:** `getContainerOutline()`, `renderLayout(canvas, layout, options)`, `fitCanvas(canvas)`, `watchCanvas(canvas, redraw)`, `theoreticalRadiusFor(units)`, `layoutPrefs`. The Sandbox's mock host provides the same functions.
+- Tests (now 38): pixel-measured proportions for every container shape, HiDPI buffer size, the outline API, the R_theo fix, hexagon results + replay, ring toggle, click-to-draw accuracy, and **every host plugin validating inside the Sandbox**.
+
+### Changed
+- Plugin versions: step2a_results 1.1.0, step2b_graph 1.1.0, step2c_replay 1.1.0, step3_series 1.0.1.
+
 ## 0.2.2 - 2026-11-29
 
 ### Changed

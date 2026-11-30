@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 HOST_PLUGIN_DIR = os.path.join(BASE_DIR, "plugins")
 SANDBOX_PLUGIN_DIR = os.path.join(BASE_DIR, "sandbox_plugins")
-VERSION = "0.2.2"
+VERSION = "0.3.0"
 
 # --- Local-only request guard -------------------------------------------------
 # These servers only ever talk to the page they serve on 127.0.0.1. Rejecting any
@@ -158,6 +158,7 @@ function buildMockHostAPI(stageEl, onRuntimeErr) {
     getCheckpoints: () => Array.of({ attempt: 2, offset: 0.15, placed: 36, r_eff: 138.0, efficiency_pct: 83.5, outcome: "Target Reached" }),
     getConfig: () => ({ R: 150, r0: 14, targetN: 36, bounded: true, shape: "circle", rExpr: MOCK_SESSIONS.at(0).rExpr, thetaExpr: MOCK_SESSIONS.at(0).thetaExpr }),
     theoreticalMinRadius: (N, r0) => r0 * (Math.sqrt(N / ((TAU / 2) / Math.sqrt(12))) + 0.5),
+    theoreticalRadiusFor: (units) => api.theoreticalMinRadius((units || []).length, ((units || [])[0] || { r: 10 }).r),
     registerFormula: (k, label) => { const d = document.createElement("div"); d.textContent = "+ Formula: " + label; stageEl.appendChild(d); },
     addToolbarButton: (label, fn) => {
       const b = document.createElement("button"); b.textContent = "[Toolbar] " + label;
@@ -177,6 +178,16 @@ function buildMockHostAPI(stageEl, onRuntimeErr) {
       stageEl.appendChild(box);
     },
     closePluginModal: () => {},
+    // Rendering helpers (simplified for the mock host; the real host draws the actual layout)
+    layoutPrefs: { showRTheo: false },
+    getContainerOutline: () => ({ shape: "circle", R: 150, bounded: true, vertices: null, extent: 150, area: Math.PI * 150 * 150 }),
+    fitCanvas: (cvs) => ({ w: cvs.width, h: cvs.height, dpr: 1 }),
+    watchCanvas: (cvs, fn) => { cvs._fdipRedraw = fn; try { fn(); } catch (e) { onRuntimeErr(e); } },
+    renderLayout: (cvs) => {
+      const ctx = cvs.getContext("2d");
+      ctx.fillStyle = "#090d16"; ctx.fillRect(0, 0, cvs.width, cvs.height);
+      return { scale: 1, w: cvs.width, h: cvs.height, cx: cvs.width / 2, cy: cvs.height / 2 };
+    },
     registerSkeleton: (mod) => { api._captured = mod; }
   };
   return api;

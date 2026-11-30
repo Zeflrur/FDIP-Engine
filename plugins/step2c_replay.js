@@ -5,8 +5,8 @@
   const MODULE = {
     meta: {
       name: "step2c_replay",
-      version: "1.0.0",
-      requires: new Array("getLeader", "getConfig", "theoreticalMinRadius", "addToolbarButton", "openPluginModal")
+      version: "1.1.0",
+      requires: new Array("getLeader", "getConfig", "theoreticalMinRadius", "theoreticalRadiusFor", "addToolbarButton", "openPluginModal", "getContainerOutline", "renderLayout", "watchCanvas")
     },
 
     validate(api) {
@@ -74,7 +74,7 @@
 
         const total = w.units.length;
         const r0 = w.units.at(0).r || cfg.r0 || 10;
-        const rTheo = api.theoreticalMinRadius(total, r0);
+        const rTheo = api.theoreticalRadiusFor(w.units);
         const rExpr = w.rExpr || cfg.rExpr || "r_step * sqrt(n + offset)";
         const thetaExpr = w.thetaExpr || cfg.thetaExpr || "n * tau / (phi ** 2)";
         const offVal = Number(w.offset || 0).toFixed(4);
@@ -83,69 +83,27 @@
         scrub.value = total;
         let currentCount = total;
 
+        const outline = api.getContainerOutline();
+        const isCircle = outline.shape === "circle";
+        const REPLAY_PALETTE = {
+          gen0Fill: "rgba(56, 189, 248, 0.32)", gen0Stroke: "#38bdf8",
+          gen1Fill: "rgba(168, 85, 247, 0.45)", gen1Stroke: "#c084fc"
+        };
+
         function drawFrame(count) {
-          const ctx = cvs.getContext("2d");
-          const W = cvs.width, H = cvs.height, cx = W / 2, cy = H / 2;
-          const maxR = Math.max(w.rEff, rTheo, cfg.R || 100) * 1.12;
-          const scale = (W * 0.44) / maxR;
-
-          ctx.fillStyle = "#090d16";
-          ctx.fillRect(0, 0, W, H);
-
-          // Reference rings
-          ctx.save();
-          ctx.setLineDash(new Array(6, 4));
-          ctx.strokeStyle = "#f59e0b";
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.arc(cx, cy, rTheo * scale, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-
-          ctx.strokeStyle = "rgba(34, 197, 94, 0.45)";
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(cx, cy, w.rEff * scale, 0, Math.PI * 2);
-          ctx.stroke();
-
-          // Draw units up to `count` and faint ghosts for future steps
-          w.units.forEach((u, idx) => {
-            const px = cx + u.x * scale;
-            const py = cy - u.y * scale;
-            const pr = Math.max(1.5, u.r * scale);
-            const isActive = idx === count - 1;
-            const isPlaced = idx < count;
-
-            ctx.beginPath();
-            ctx.arc(px, py, pr, 0, Math.PI * 2);
-            if (isActive) {
-              ctx.fillStyle = "rgba(245, 158, 11, 0.55)";
-              ctx.fill();
-              ctx.strokeStyle = "#fbbf24";
-              ctx.lineWidth = 2.4;
-              ctx.stroke();
-
-              // Radial placement guide line from origin
-              ctx.save();
-              ctx.setLineDash(new Array(3, 3));
-              ctx.strokeStyle = "#fbbf24";
-              ctx.lineWidth = 1;
-              ctx.beginPath();
-              ctx.moveTo(cx, cy);
-              ctx.lineTo(px, py);
-              ctx.stroke();
-              ctx.restore();
-            } else if (isPlaced) {
-              ctx.fillStyle = (u.gen || 0) === 0 ? "rgba(56, 189, 248, 0.32)" : "rgba(168, 85, 247, 0.45)";
-              ctx.fill();
-              ctx.strokeStyle = (u.gen || 0) === 0 ? "#38bdf8" : "#c084fc";
-              ctx.lineWidth = 1.2;
-              ctx.stroke();
-            } else {
-              ctx.strokeStyle = "rgba(100, 116, 139, 0.22)";
-              ctx.lineWidth = 0.8;
-              ctx.stroke();
-            }
+          const showTheo = isCircle && !!api.layoutPrefs.showRTheo;
+          let extent = Math.max(w.rEff, outline.extent);
+          if (showTheo) extent = Math.max(extent, rTheo);
+          api.renderLayout(cvs, { units: w.units, outline: outline }, {
+            extent: extent,
+            background: "#090d16",
+            palette: REPLAY_PALETTE,
+            minRadiusPx: 1.5,
+            unitStrokePx: 1.2,
+            visibleCount: count,
+            activeIndex: count - 1,
+            guideLine: true,
+            rings: isCircle ? { rEff: w.rEff, rEffColor: "rgba(34, 197, 94, 0.45)", rEffWidth: 1.5, rTheo: showTheo ? rTheo : 0 } : {}
           });
 
           // Update live highlighted formula calculation readout
@@ -214,6 +172,7 @@
           setStep(parseInt(scrub.value, 10));
         };
 
+        api.watchCanvas(cvs, () => drawFrame(currentCount));
         drawFrame(currentCount);
       }
 
@@ -237,7 +196,7 @@
             <button onclick="FDIP.closePluginModal()">Close</button>
           </div>
           <div style="text-align:center;background:#090d16;border:1px solid #334155;border-radius:8px;padding:10px;">
-            <canvas id="step2cSoloCanvas" width="380" height="340" style="max-width:100%;border-radius:6px;"></canvas>
+            <canvas id="step2cSoloCanvas" style="width:100%;max-width:520px;aspect-ratio:1/1;display:block;margin:0 auto;border-radius:6px;"></canvas>
             ${buildReplayPanelHtml("step2cSolo")}
           </div>
         `);
