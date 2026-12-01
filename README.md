@@ -7,7 +7,7 @@ Pick a growth formula `r(n)`, `θ(n)`, sweep an offset across many viewports at 
 > **Status: pre-release (v0.1).** It works and is being actively developed, but some behaviour is still being corrected. See [Known issues](#known-issues) and [ROADMAP.md](ROADMAP.md). Feedback and issues are welcome.
 
 **Author & Maintainer:** Zeflrur
-**License:** GNU AGPL v3.0 or later, see [LICENSE](LICENSE)
+**License:** GNU AGPL v3.0 or later, see [LICENSE](LICENSE); project names and Verified badges are governed by TRADEMARK.md.
 
 ## Features
 
