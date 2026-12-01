@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Zeflrur. Licensed under the GNU Affero General Public License v3.0 or later (see LICENSE).
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
-Repository health checks. Zero dependencies:   python3 -m unittest discover -s tests -v
+Repository health checks. Zero dependencies:   python3 -m unittest discover -s tests -t "." -v
 (Checks that need Node.js are skipped automatically if `node` is not installed.)
 """
 import ast
@@ -37,7 +37,8 @@ def load_module(name, filename):
 
 class TestSourceFiles(unittest.TestCase):
     def test_python_files_parse(self):
-        for fn in ("fdip_host.py", "fdip_sandbox.py", "fdip_launcher.py", "bundle_fdip.py", "install_launcher.py"):
+        for fn in ("fdip_host.py", "fdip_sandbox.py", "fdip_launcher.py", "bundle_fdip.py", "install_launcher.py",
+                   os.path.join("tools", "make_screenshots.py")):
             with open(os.path.join(ROOT, fn), encoding="utf-8") as f:
                 ast.parse(f.read(), filename=fn)
 
@@ -85,7 +86,8 @@ class TestLicenseHeaders(unittest.TestCase):
 
     def test_every_source_file_declares_agpl(self):
         files = [os.path.join(ROOT, f) for f in os.listdir(ROOT) if f.endswith(".py")]
-        files += [os.path.join(ROOT, "tests", "test_repo.py")]
+        files += [os.path.join(ROOT, "tests", "test_repo.py"), os.path.join(ROOT, "tests", "__init__.py"),
+                  os.path.join(ROOT, "tools", "make_screenshots.py")]
         for folder in PLUGIN_DIRS:
             files += [os.path.join(folder, f) for f in os.listdir(folder) if f.endswith(".js")]
         for path in files:
@@ -307,6 +309,108 @@ class TestSolver(unittest.TestCase):
             self.assertLess(r["ms"], 2000, f"{name} too slow: {r}")
 
 
+class TestDocs(unittest.TestCase):
+    def test_readme_images_exist_and_are_valid(self):
+        import re
+        readme = read_text(os.path.join(ROOT, "README.md"))
+        refs = set(re.findall(r"\]\((docs/[^)\s]+)\)", readme)) | set(re.findall(r'src="(docs/[^"]+)"', readme))
+        self.assertTrue(refs, "README references no images")
+        for ref in refs:
+            path = os.path.join(ROOT, ref)
+            self.assertTrue(os.path.isfile(path), f"README references a missing file: {ref}")
+            with open(path, "rb") as f:
+                magic = f.read(8)
+            self.assertTrue(magic.startswith(b"\x89PNG") or magic.startswith(b"GIF8"), f"{ref} is not a PNG/GIF")
+
+    def test_image_size_budget(self):
+        folder = os.path.join(ROOT, "docs", "images")
+        sizes = {n: os.path.getsize(os.path.join(folder, n)) for n in os.listdir(folder)}
+        for name, size in sizes.items():
+            self.assertLess(size, 600 * 1024, f"{name} is {size // 1024} KB; keep README images light")
+        self.assertLess(sum(sizes.values()), 2500 * 1024, "docs/images is getting heavy")
+
+    def test_local_markdown_links_resolve(self):
+        import re
+        for name in ("README.md", "CONTRIBUTING.md", "ROADMAP.md", "IDEAS.md", "HANDOFF_PASSOFF.md"):
+            for target in re.findall(r"\]\(([^)#\s]+)\)", read_text(os.path.join(ROOT, name))):
+                if target.startswith(("http://", "https://", "mailto:")) or target == "LICENSE":   # LICENSE is kept by the maintainer
+                    continue
+                self.assertTrue(os.path.exists(os.path.join(ROOT, target)), f"{name} links to a missing path: {target}")
+
+    def test_versions_agree(self):
+        import re
+        versions = {fn: re.search(r'^VERSION = "([^"]+)"', read_text(os.path.join(ROOT, fn)), re.M).group(1)
+                    for fn in ("fdip_host.py", "fdip_sandbox.py", "fdip_launcher.py")}
+        self.assertEqual(len(set(versions.values())), 1, versions)
+        newest = re.search(r"^## (\d+\.\d+\.\d+)", read_text(os.path.join(ROOT, "CHANGELOG.md")), re.M).group(1)
+        self.assertEqual(newest, next(iter(versions.values())), "CHANGELOG's newest entry must match the code version")
+
+
+class TestAbout(unittest.TestCase):
+    """The About dialog (license notice, source link, credits) must exist in every FDIP page."""
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from playwright.sync_api import sync_playwright
+            cls._pw = sync_playwright().start()
+            cls._browser = cls._pw.chromium.launch()
+        except Exception as exc:
+            raise unittest.SkipTest(f"playwright/chromium unavailable: {exc}")
+        cls._procs = []
+
+    @classmethod
+    def tearDownClass(cls):
+        for proc in getattr(cls, "_procs", []):
+            proc.terminate()
+            proc.wait(timeout=5)
+            proc.stdout.close()
+        if getattr(cls, "_browser", None):
+            cls._browser.close()
+            cls._pw.stop()
+
+    def serve(self, script, extra_env=None):
+        import re
+        env = dict(os.environ, FDIP_NO_BROWSER="1", **(extra_env or {}))
+        args = [sys.executable, "-u", os.path.join(ROOT, script)] + (["0"] if script == "fdip_host.py" else [])
+        proc = subprocess.Popen(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
+        self._procs.append(proc)
+        return re.search(r"http://127\.0\.0\.1:\d+", proc.stdout.readline()).group(0)
+
+    def check_about(self, script, extra_env=None, expect_source="https://github.com/Zeflrur/FDIP-Engine"):
+        url = self.serve(script, extra_env)
+        pg = self._browser.new_page(viewport={"width": 1280, "height": 800})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(url)
+        pg.wait_for_timeout(1200)
+        version = read_text(os.path.join(ROOT, script)).split('VERSION = "')[1].split('"')[0]
+        self.assertIn("v" + version, pg.inner_text("#fdipAboutLink"))
+        pg.click("#fdipAboutLink")
+        text = pg.inner_text("#fdipAboutModal")
+        for needle in ("GNU Affero General Public License", "ABSOLUTELY NO WARRANTY", "Zeflrur", "Gemini", "Claude", "version " + version):
+            self.assertIn(needle, text)
+        hrefs = pg.eval_on_selector_all("#fdipAboutModal a", "els => els.map(a => a.href)")
+        self.assertIn(expect_source, hrefs)
+        self.assertIn(expect_source + "/issues", hrefs)
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(150)
+        self.assertIsNone(pg.query_selector("#fdipAboutModal"), "Escape should close the dialog")
+        self.assertEqual(errors, [])
+        pg.close()
+
+    def test_host_about(self):
+        self.check_about("fdip_host.py")
+
+    def test_sandbox_about(self):
+        self.check_about("fdip_sandbox.py")
+
+    def test_launcher_about(self):
+        self.check_about("fdip_launcher.py")
+
+    def test_source_url_can_be_overridden_for_forks(self):
+        self.check_about("fdip_host.py", {"FDIP_SOURCE_URL": "https://example.org/my-fork"}, "https://example.org/my-fork")
+
+
 class TestSandboxBrowser(unittest.TestCase):
     """Every host plugin must pass the Sandbox's own validation (keeps the mock host API honest)."""
     @classmethod
@@ -449,6 +553,23 @@ class TestBrowser(unittest.TestCase):
             pg.wait_for_timeout(250)
             box = self.bbox(pg, "canvas.attempt-canvas")
             self.assertAlmostEqual(box["w"] / box["h"], want, delta=0.03, msg=f"{shape} is distorted: {box}")
+
+    def test_every_viewport_canvas_matches_its_display_aspect(self):
+        """With several viewports the cards share the row; every canvas bitmap must have the shape it is shown at."""
+        pg = self.page()
+        pg.fill("#viewportCountNum", "3")
+        self.run_small_sweep(pg)
+        info = pg.evaluate("""() => Array.from(document.querySelectorAll('canvas.attempt-canvas')).map(c =>
+          ({ buf: c.width / c.height, shown: c.clientWidth / c.clientHeight, w: c.clientWidth }))""")
+        self.assertGreaterEqual(len(info), 3, info)
+        for c in info:
+            self.assertAlmostEqual(c["buf"], c["shown"], delta=0.02, msg=f"a viewport canvas is stretched: {info}")
+        pg.set_viewport_size({"width": 800, "height": 800})            # reflow to a different column count
+        pg.wait_for_timeout(500)
+        info = pg.evaluate("""() => Array.from(document.querySelectorAll('canvas.attempt-canvas')).map(c =>
+          ({ buf: c.width / c.height, shown: c.clientWidth / c.clientHeight }))""")
+        for c in info:
+            self.assertAlmostEqual(c["buf"], c["shown"], delta=0.02, msg=f"canvas stretched after resize: {info}")
 
     def test_canvas_buffer_matches_screen_size_on_hidpi(self):
         ctx = self._browser.new_context(viewport={"width": 1000, "height": 800}, device_scale_factor=2)

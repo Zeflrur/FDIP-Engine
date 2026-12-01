@@ -20,6 +20,22 @@ Pick a growth formula `r(n)`, `θ(n)`, sweep an offset across many viewports at 
 - **Bundler:** bakes plugins into a single-file standalone build.
 - **Control Center launcher:** one window to start the host, sandbox, safe mode, the bundler and a headless sweep, with no terminal needed.
 
+## Screenshots
+
+![Two viewports racing in a multi-viewport sweep; the leader is outlined in green](docs/images/host-sweep.png)
+
+| Circle container | Hexagon container |
+|---|---|
+| ![Results and analysis for a circular container](docs/images/results-circle.png) | ![Results and analysis for a hexagonal container](docs/images/results-hexagon.png) |
+
+![Slow-motion replay placing units one by one inside a hexagon](docs/images/replay.gif)
+
+| Control Center | Plugin Sandbox |
+|---|---|
+| ![The Control Center launcher](docs/images/launcher.png) | ![The Lite Sandbox validating a plugin](docs/images/sandbox.png) |
+
+*Images are generated from the running apps by `tools/make_screenshots.py`.*
+
 ## Quick start
 
 Requires **Python 3.8+**. Nothing to install.
@@ -51,7 +67,9 @@ python3 install_launcher.py     # create a desktop / app-menu shortcut (Linux/St
 | `bundle_fdip.py` | Builds `fdip_standalone.py` / `fdip_host_V1.0N.py` (N = number of bundled plugins) and the sandbox equivalents |
 | `plugins/` | Host plugins (see the skeleton below) |
 | `sandbox_plugins/` | Upgrades for the sandbox itself |
-| `tests/` | `python3 -m unittest discover -s tests -v` |
+| `tests/` | `python3 -m unittest discover -s tests -t "." -v` |
+| `tools/` | Developer tools (regenerate the README images) |
+| `docs/images/` | README screenshots and the replay animation |
 
 ## Writing a plugin
 
@@ -93,6 +111,10 @@ Paste your plugin into the Sandbox to validate it, then use **Push to FDIP Host*
 - The servers listen on `127.0.0.1` only and reject requests whose `Host` or `Origin` isn't local, so other websites open in your browser cannot install plugins or start processes.
 - **Plugins are JavaScript that runs inside the app page with full access to it.** The sandbox is a *validation bench*, not a security boundary. Only install plugins you trust or have read.
 - See [SECURITY.md](SECURITY.md) for how to report problems.
+
+## About dialog and source code
+
+Every FDIP page has an **About** link (license notice, no-warranty statement, link to the source code, credits, and a *Copy version info* button that copies only versions, browser and plugin names). If you run a modified copy for other people, the AGPL asks you to offer them your source: point the dialog at it with `FDIP_SOURCE_URL=https://example.org/your-fork python3 fdip_host.py`.
 
 ## Known issues
 

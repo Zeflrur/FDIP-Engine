@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 
 PLUGIN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plugins")
 # Safe mode (set by the launcher): serve the core simulator with no plugins.
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 SAFE_MODE = bool(os.environ.get("FDIP_SAFE_MODE"))
 
 # --- Local-only request guard -------------------------------------------------
@@ -146,6 +146,7 @@ HTML_APP = r"""<!DOCTYPE html>
   <div>
     <h1>FDIP Modular Host</h1>
     <div class="hint">Core Engine + Live Plugin Updater (&tau; = 2&pi;)</div>
+    <div class="hint"><a id="fdipAboutLink" href="#about" style="color:#38bdf8;text-decoration:none;">About</a></div>
   </div>
 
   <div class="card">
@@ -866,14 +867,18 @@ function layoutViewportCanvas(cvs) {
 }
 
 let viewportResizeObserver = null;
+function refreshViewportCanvases(grid, force) {
+  grid.querySelectorAll("canvas.attempt-canvas").forEach(cvs => {
+    layoutViewportCanvas(cvs);
+    const key = cvs.clientWidth + "x" + cvs.clientHeight;
+    if (!force && cvs._lastCss === key) return;      // unchanged: nothing to redraw (also prevents resize loops)
+    cvs._lastCss = key;
+    drawSingleViewport(cvs, cvs._sess);
+  });
+}
 function watchViewportGrid(grid) {
   if (viewportResizeObserver || !window.ResizeObserver) return;
-  let lastW = -1;
-  viewportResizeObserver = new ResizeObserver(() => {
-    if (grid.clientWidth === lastW) return;      // our own height changes must not re-trigger a redraw loop
-    lastW = grid.clientWidth;
-    grid.querySelectorAll("canvas.attempt-canvas").forEach(cvs => { layoutViewportCanvas(cvs); drawSingleViewport(cvs, cvs._sess); });
-  });
+  viewportResizeObserver = new ResizeObserver(() => refreshViewportCanvases(grid, false));
   viewportResizeObserver.observe(grid);
 }
 
@@ -900,9 +905,9 @@ function rebuildViewportDOM() {
       renderAllViewports();
     });
     card.appendChild(header); card.appendChild(cvs); grid.appendChild(card);
-    layoutViewportCanvas(cvs);
-    drawSingleViewport(cvs, sess);
   });
+  // Cards only get their final width once ALL of them are in the grid, so size and draw in a second pass.
+  refreshViewportCanvases(grid, true);
   watchViewportGrid(grid);
 }
 
@@ -1131,6 +1136,105 @@ fetchAndLoadPlugins();
 """
 
 
+# --- About dialog (license notice, source link, credits) --------------------------------------
+# Shown from a small link in every FDIP web page. Deployers who run a modified version for others
+# should point FDIP_SOURCE_URL at the repository that contains *their* modified source.
+SOURCE_URL = os.environ.get("FDIP_SOURCE_URL", "https://github.com/Zeflrur/FDIP-Engine")
+
+ABOUT_JS = r"""
+(function () {
+  const cfg = window.FDIP_ABOUT || {};
+  function add(parent, tag, css, text) {
+    const e = document.createElement(tag);
+    if (css) e.style.cssText = css;
+    if (text != null) e.textContent = text;
+    parent.appendChild(e);
+    return e;
+  }
+  function addLink(parent, label, href) {
+    const a = add(parent, "a", "color:#38bdf8;", label);
+    a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
+    return a;
+  }
+  function versionInfo() {
+    const build = (document.title.match(/\((V1\.\d+)\)/) || [])[1];
+    const lines = [cfg.app + " v" + cfg.version + (build ? " (build " + build + ")" : ""),
+                   "License: AGPL-3.0-or-later", "Source: " + cfg.source,
+                   "Browser: " + navigator.userAgent, "Screen: " + screen.width + "x" + screen.height + " @" + (window.devicePixelRatio || 1) + "x"];
+    if (typeof loadedPluginNames !== "undefined" && loadedPluginNames.size !== undefined)
+      lines.push("Plugins (" + loadedPluginNames.size + "): " + Array.from(loadedPluginNames).sort().join(", "));
+    return lines.join("\n");
+  }
+  function close() {
+    const m = document.getElementById("fdipAboutModal");
+    if (m) m.remove();
+    document.removeEventListener("keydown", onKey, true);
+  }
+  function onKey(e) { if (e.key === "Escape") { e.stopPropagation(); close(); } }
+  function open() {
+    close();
+    const build = (document.title.match(/\((V1\.\d+)\)/) || [])[1];
+    const wrap = add(document.body, "div", "position:fixed;inset:0;background:rgba(2,6,23,0.82);display:flex;align-items:center;justify-content:center;z-index:100000;padding:16px;");
+    wrap.id = "fdipAboutModal";
+    wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
+    const card = add(wrap, "div", "background:#1e293b;border:1px solid #475569;border-radius:10px;max-width:580px;width:100%;max-height:92vh;overflow:auto;padding:18px;color:#f8fafc;font:13px/1.5 system-ui,sans-serif;display:flex;flex-direction:column;gap:12px;");
+    const head = add(card, "div", "display:flex;justify-content:space-between;align-items:flex-start;gap:10px;");
+    const titles = add(head, "div");
+    add(titles, "div", "font-size:17px;font-weight:700;color:#38bdf8;", "About FDIP Engine");
+    add(titles, "div", "color:#94a3b8;", cfg.app + " \u00b7 version " + cfg.version + (build ? " \u00b7 build " + build : ""));
+    const x = add(head, "button", "", "Close"); x.onclick = close;
+    add(card, "div", "color:#cbd5e1;", "A zero-dependency, plugin-based engine for formula-driven layouts and packing (\u03c4 = 2\u03c0).");
+
+    const lic = add(card, "div", "background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;");
+    add(lic, "div", "font-size:11px;text-transform:uppercase;color:#94a3b8;", "License");
+    add(lic, "div", "", "Copyright \u00a9 2026 Zeflrur. Free software under the GNU Affero General Public License, version 3 or (at your option) any later version.");
+    add(lic, "div", "color:#fde68a;", "This program comes with ABSOLUTELY NO WARRANTY. You may redistribute and modify it under the terms of that license. If you run a modified version for other people over a network, the license requires you to offer them the corresponding source code.");
+    const links = add(lic, "div", "display:flex;gap:14px;flex-wrap:wrap;");
+    addLink(links, "Source code", cfg.source);
+    addLink(links, "Report an issue", cfg.source.replace(/\/+$/, "") + "/issues");
+    addLink(links, "License text", "https://www.gnu.org/licenses/agpl-3.0.html");
+
+    const cr = add(card, "div", "background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:4px;");
+    add(cr, "div", "font-size:11px;text-transform:uppercase;color:#94a3b8;", "Credits");
+    add(cr, "div", "", "Author & maintainer: Zeflrur");
+    add(cr, "div", "", "Development assistance: Gemini (Google AI), session ref. FDIP-SANDBOX-PIPELINE-TAU; Claude (Anthropic)");
+    add(cr, "div", "", "Roadmap and feature brainstorming: Claude (Anthropic)");
+    add(cr, "div", "color:#94a3b8;font-size:12px;", "The AI systems were used as development tools. They are credited here for transparency and are not authors, owners or licensors of this project.");
+
+    const row = add(card, "div", "display:flex;gap:8px;align-items:center;flex-wrap:wrap;");
+    const copy = add(row, "button", "", "Copy version info");
+    copy.onclick = () => {
+      const text = versionInfo();
+      const done = () => { copy.textContent = "Copied!"; setTimeout(() => { copy.textContent = "Copy version info"; }, 1800); };
+      const fallback = () => {
+        const t = add(document.body, "textarea", "position:fixed;opacity:0;", text);
+        t.select(); try { document.execCommand("copy"); done(); } catch (err) { copy.textContent = "Copy not available"; }
+        t.remove();
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+      else fallback();
+    };
+    add(row, "span", "color:#94a3b8;font-size:12px;", "Versions, browser and plugin list only. Nothing is sent anywhere.");
+    document.addEventListener("keydown", onKey, true);
+  }
+  const link = document.getElementById("fdipAboutLink");
+  if (link) {
+    link.textContent = "v" + cfg.version + " \u00b7 AGPL-3.0+ \u00b7 About";
+    link.href = "#about";
+    link.title = "License, source code and credits";
+    link.onclick = (e) => { e.preventDefault(); open(); };
+  }
+  window.fdipShowAbout = open;
+})();
+"""
+
+
+def inject_about(page, app_name):
+    cfg = json.dumps({"app": app_name, "version": VERSION, "source": SOURCE_URL}).replace("</", "<\\/")
+    block = "<script>window.FDIP_ABOUT = " + cfg + ";</script>\n<script>" + ABOUT_JS + "</script>\n"
+    return page.replace("</body>", block + "</body>", 1)
+
+
 class ModularHandler(http.server.BaseHTTPRequestHandler):
     def _send_bytes(self, status, body, ctype):
         self.send_response(status)
@@ -1190,6 +1294,7 @@ class ModularHandler(http.server.BaseHTTPRequestHandler):
                           "background:#78350f;color:#fde68a;padding:2px 12px;font:700 11px system-ui;border-radius:0 0 6px 6px;';"
                           "document.body.appendChild(b);});</script>")
                 page = page.replace("</head>", banner + "</head>", 1)
+            page = inject_about(page, "FDIP Modular Host")
             return self._send_bytes(200, page.encode("utf-8"), "text/html; charset=utf-8")
 
         self._send_json({"ok": False, "error": "Not found"}, 404)

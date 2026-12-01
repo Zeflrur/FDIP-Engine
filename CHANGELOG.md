@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1 - 2026-11-30
+
+### Added
+- **About dialog (roadmap 1.6)** in the host, the sandbox and the launcher: license notice, no-warranty statement, link to the source code and issue tracker, credits, and a *Copy version info* button (versions, browser and plugin names only; nothing is sent anywhere). Closes with Escape. `FDIP_SOURCE_URL` points the links at a fork's own repository.
+- **README screenshots and replay animation (roadmap 1.5)** in `docs/images/` (880 KB total), generated from the real running apps by `tools/make_screenshots.py` (developer tool; needs `playwright` and `pillow`, the apps themselves stay zero-dependency).
+- `tests/__init__.py`, so `python3 -m unittest discover -s tests -t "." -v` works.
+- Tests (now 47): About dialog in all three apps, fork source URL, README image references and size budget, local Markdown links, and "code version equals newest changelog entry".
+
+### Fixed
+- **With several viewports, the first viewport(s) could be drawn stretched.** A card is first sized while it is the only card in the grid and shrinks when the next one arrives, but nothing redrew it. Viewports are now sized and drawn in a second pass after all cards exist, and any change to a canvas's on-screen size redraws it. A test fails without the fix.
+
 ## 0.3.0 - 2026-11-30
 
 Rendering foundation (roadmap 1.1 + 1.2). Verified by measuring real pixels in a headless browser.
