@@ -1,4 +1,4 @@
-# FDIP Engine
+# PlayCED - An FDIP Engine
 
 **A zero-dependency, plugin-based packing simulator for formula-driven (τ = 2π) circle layouts.**
 
