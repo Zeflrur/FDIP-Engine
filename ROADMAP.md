@@ -1,10 +1,10 @@
 # FDIP Engine - Roadmap
 
-**Author & Maintainer:** Zeflrur. Updated 2026-11-30 (v0.3.1). License: AGPL-3.0-or-later.
+**Author & Maintainer:** Zeflrur. Updated 2026-12-01 (v0.3.1; v0.4.0 contracts finalized). License: AGPL-3.0-or-later.
 
 **Vision:** a general, formula-driven layout engine: any unit shape, any container, any growth algorithm, extensible by small plugins, running anywhere with nothing to install, with a community that can share work safely.
 
-**Idea credits.** Every item without a mark comes from Zeflrur's own goals, requests and design decisions. Items marked **✦** were brainstormed by **Claude (Anthropic)** on 2026-11-29 (full list with reasoning in [IDEAS.md](IDEAS.md)) and adopted by the maintainer. Where the maintainer shaped a brainstormed idea, the notes say so. The **kernel and security architecture plan (Tier K)** was supplied by the maintainer on 2026-11-30 and merged here from `KERNEL_ROADMAP.md`; its notes and risks are marked *(note)*.
+**Idea credits.** Every item without a mark comes from Zeflrur's own goals, requests and design decisions. Items marked **✦** were brainstormed by **Claude (Anthropic)** on 2026-11-29 (full list with reasoning in [IDEAS.md](IDEAS.md)) and adopted by the maintainer. Where the maintainer shaped a brainstormed idea, the notes say so. The **kernel and security architecture plan (Tier K)** was supplied by the maintainer on 2026-11-30 and merged here from `KERNEL_ROADMAP.md`; its notes and risks are marked *(note)*. The N-dimensional geometry contract, blueprint schema, scale-out interfaces, isolation contracts, build provenance, the polyglot bridge and the Phase K5 showcase were specified in a maintainer-led design series on 2026-12-01, with Claude (Anthropic) assisting. The maintainer approved every schema decision; the frozen schemas live in `docs/KERNEL_CONTRACTS.md`.
 
 Size key: **S** = one small patch, **M** = a few hundred lines, **L** = touches the core, delivered in phases. Every item ships with a test or a browser check where possible.
 
@@ -49,48 +49,132 @@ Everything later (Solve Mode, non-circle units, README screenshots) is drawn by 
 
 **Goal:** a frozen, assumption-free core that accepts any geometry, solver strategy or physical constraint without core rewrites, runs untrusted community code inside strict capability boundaries, and emits one complete mathematical solution record. **New feature work is paused while Phase K1 lands.** Tiers 2-4 below are then built as plugins on these contracts: Solve Mode (2.1) = a solver mode (K1.3), Interior Shapes (3.1) = a geometry provider (K1.2), Forces and clumping (3.2) = Adjust-stage plugins (K1.1). The hub (Tier 4) opens only after Phase K4.
 
-### Phase K1 - The shape-blind microkernel (v0.4.0)
-Strip hardcoded circle math, fixed-N loops and DOM assumptions out of `fdip_host.py` (today concentrated in `stepSweep`, `snapToTangent`, `overlapsExisting`, `containsCircle`, `applyInterstitialStepDown`, `computeEnclosingRadius`) so the core is a pure state runner.
+**Frozen contract principles** *(note)*
+1. The kernel knows only dimension `d`, opaque units and providers; all metric questions go to the active geometry.
+2. Public data is plain JSON (no functions, `NaN`, `Infinity`, `-0`). The only typed-array exception is `PackBuffer` (K1.7), a derived snapshot that is never a source of truth.
+3. Sign convention: positive means free slack. A pair is valid iff `clearance >= tolerance`.
+4. Providers and stages are pure and deterministic: no clock, no `Math.random`; randomness only from a kernel-supplied seeded stream per plugin.
+5. Plugins return patches and never mutate live state; patches are atomic.
+6. Every schema carries `schemaVersion`; changes are additive, and a breaking change needs a new version plus a `migrate`.
+7. Hashes are byte-exact only within one engine build; cross-engine trust comes from recompute-and-compare within epsilon.
+8. Never trust a remote number the host can recompute.
+9. Provenance is derived by the host from signed hashes. Badges, build names and trust labels are never claimed by plugins or blueprints.
+10. Native, remote and quantum back ends are untrusted: the host revalidates every returned result in f64 and recomputes every number it can.
 
-| # | Item | Size | Deliverable & guarantee |
+### Phase K1 - The shape-blind, N-dimensional microkernel (v0.4.0)
+Strip circle math, fixed-N loops and DOM assumptions out of `fdip_host.py` (today concentrated in `stepSweep`, `snapToTangent`, `overlapsExisting`, `containsCircle`, `applyInterstitialStepDown`, `findTopSeed`, `computeEnclosingRadius`, `computeSessionEfficiency`, `createAttemptSession`, `updateLeaderPromotion`, `evalCustomFormula`) so the core is a pure state runner that works in any dimension 1..32 while the default stays 2D.
+
+| # | Item | Size | Deliverable and guarantee |
 |---|---|---|---|
-| K1.1 | **Pure data pipeline (`runPipeline`)** | M | Deterministic stage runner: Seed -> Propose -> Adjust (Forces) -> Validate (Constraints) -> Finalize. Plugins never mutate live state; they return state patches |
-| K1.2 | **Signed distance & clearance contract (`registerGeometry`)** | M | No circle math (`r_a + r_b`) in the core loop. The kernel asks the active geometry provider only `clearance(unitA, unitB)` and `containerClearance(unit, container)`. Default: `default_circle_geometry` |
-| K1.3 | **Pluggable solver driver (`registerSolverMode`)** | M | Strategy interface (`shouldContinue`, `adjustTarget`, `selectWinner`) replaces the hardcoded `for (n = 0; n < N)` loop. Unlocks Fill Mode, Fit Mode and evolutionary search without touching the core |
-| K1.4 | **Read-only vs. write phase isolation** | S | Frozen state passed to read hooks (analytics, graphs, replay) so UI/chart plugins cannot corrupt solver coordinates |
-| K1.5 | **Auto-generated `API_SURFACE.md`** | S | A script run during the tests extracts the `window.FDIP` hook signatures and JSDoc into a short file: an exact, zero-drift contract for any AI assistant (complements 4.1 API versioning) |
+| K1.1 | **Pure pipeline (`runPipeline`, `registerStage`)** | M | Seed, then per step Propose, Adjust(step), Validate, then Adjust(settle), Validate, Finalize. Handlers get a read-only `StateView` (copy-on-read units, kernel `neighbors()` broadphase) and return an atomic `Patch` (`add`/`update`/`remove`/`note`/`metric`; `shape` immutable; fixed units protected). Steps are transactional (commit or rollback) with an `onReject` retry ladder. Ordered by `(order, id)`, replace-by-id, registry snapshotted per run, cooperative cancel, per-plugin seeded rng streams |
+| K1.2 | **N-D geometry, container and projector contract** | L | `Unit{id, coords[d], orientation or null, shape, params}` with a `UnitMeta` sidecar (`index`, `gen`, `role`, `anchor`, `moved`); `Space{dim, axes}`; `Container{kind, dim, params, holes[], inset}`; `Geometry` (required: `validateUnit`, `canonicalize`, `bounds(u, margin)`, `clearance(a, b, ctx)`, `containerClearance`, `measure`; optional: `isSeparated`, gradients, `snapToContact`, `section`/`shadow`, `clearanceBatch`, `logMeasure`, `packSchema`); `ContainerKind` (`bounds`, `freeMeasure`, `scale`, `enclose?`, `periods?`); pure `ViewProjector` producing a role-tagged `Scene`. Default `default_circle_geometry` is a bit-for-bit port of the 0.3.1 predicates; `getContainerOutline()` becomes a shim. Hot-path rule: an isolated (K4.1) geometry must implement the batch methods |
+| K1.3 | **Pluggable solver driver (`registerSolverMode`)** | M | `SolverMode{controls, free, parallelism, capabilities, begin, shouldContinue, adjustTarget, selectWinner, describeResult}`. Manual is built in; Fill and Fit are plugins gated by `ContainerKind.scale`/`enclose`. `adjustTarget` may return an `AttemptSpec[]` (speculative batches). Winner keys compare lexicographically ending in `attemptIndex`; attempts are always sorted before selection |
+| K1.4 | **Read-only vs. write phase isolation** | S | Frozen state for read hooks; freeze once at Finalize, never deep-freeze per hook call |
+| K1.5 | **Auto-generated `API_SURFACE.md`** | S | Hook signatures and JSDoc extracted by a test script; a zero-drift contract for AI assistants (complements 4.1) |
+| K1.6 | **`BatchExecutor` interface** | S | Async interface that distributes `AttemptSpec[]` across worker pools, a server, accelerators or a native bridge endpoint (`transport`: `inline`, `worker`, `process`, `remote`, `bridge`). Ships with the serial `InlineExecutor` (today's behaviour) only. Executors receive pure-JSON recipes, never live state; results are re-ordered by `index`; the host revalidates returned units in f64 and recomputes metrics and hashes. `AttemptResult.executor` records transport, language, hardware and determinism, and the recipe records `config.executor`. Executors are a separate trust class (see K4.1) and remote ones need per-use consent |
+| K1.7 | **`PackBuffer` flat view** | S | One `Float64Array` structure-of-arrays snapshot (`ids`, `shapeIndex`, `active`, `coords`, `orientation`, `params`, `anchor`, `fixed` planes, capacity padded to a multiple of 4) for SIMD, WASM and GPU settle steps. `pack` copies; `unpack` returns a normal `Patch` through the same atomic validation. Never hashed, never an alias of live state. Over the bridge it travels as little-endian float64 plus a JSON header (K1.9) |
+| K1.8 | **`docs/KERNEL_CONTRACTS.md`** | S | Hand-written reference of every frozen schema (Unit through Scene, Patch, Blueprint, EventLog, envelopes, bridge messages, build identity), versioned per `schemaVersion`, plus a generated JSON Schema export (`docs/schemas/*.schema.json`) for non-JavaScript implementers |
+| K1.9 | **Bridge protocol spec `fdip-bridge@1`** | S | Specification only, no runtime code: envelope reuse, stdio / IPC / HTTP framing, binary frames, `hello` and the three roles (S settle or provider batch, E native executor, Q QUBO or quantum), `QuboSamples`, host validation rules, and golden conformance vectors in `tests/conformance/` (default-geometry per-pair decisions, `PackBuffer` round trip, QUBO energy parity). Implemented by Phase K6 |
 
-*Acceptance for v0.4.0 (K1.1-K1.3):* `tests/test_kernel_contract.py` mounts "alien" plugins (a non-circular geometry, a custom stopping rule, a patch-returning Adjust stage) through the public API only; a default sweep gives the **same leader and efficiency as 0.3.1** (golden check); every existing test stays green.
-*(note)* K1.4: do not deep-freeze thousands of units on every hook call. Freeze once at Finalize and hand read hooks that frozen snapshot, or freeze lazily.
+*Acceptance for v0.4.0 (K1.1-K1.3, K1.6, K1.7, and the K1.9 vectors generated from the golden record):* `tests/test_kernel_contract.py` (does not exist yet) mounts alien plugins through the public API only: a non-circular 2D geometry, a **1D** interval geometry, a **3D** ball-in-box geometry, a custom stopping rule and a patch-returning Adjust stage. A default sweep gives the **same leader and efficiency as 0.3.1** (golden: circle, R=160, r0=16, N=40, defaults gave Attempt #2, eta 69.53%), **and the same per-pair accept/reject decisions**, so tangent-snapped units cannot flip on a 1-ulp difference. `InlineExecutor` output equals a direct run (same recipe and result hashes). A `pack`/`unpack` round trip changes nothing. All 47 existing tests stay green and the sandbox mock mirrors every new API.
+*(note)* Before writing code, record the 0.3.1 facts listed in `HANDOFF_PASSOFF.md` (see `HANDOFF_PASSOFF.md`, "Record these 0.3.1 facts").
 
 ### Phase K2 - The distilled solution engine (v0.4.5)
-One reproducible artifact per run instead of half-baked intermediate formulas.
 
-| # | Item | Size | Deliverable & guarantee |
+| # | Item | Size | Deliverable and guarantee |
 |---|---|---|---|
-| K2.1 | **Distilled Solution Blueprint (`schemaVersion: 1`)** | M | Every run emits `{ seedExpression, constraintStack, finalUnits, effectivePolarFit, metrics, engineHash }`; replay, exports and A/B diffs all consume it (absorbs 3.17) |
-| K2.2 | **Post-settlement effective-fit analyzer** | M | After forces, snaps and clumping, compute the actual `r_actual(n)`, `theta_actual(n)` and attach them to the seed formula; also fixes the replay-readout mismatch (1.3) |
-| K2.3 | **Unified constraint energy interface (`registerConstraintTerm`)** | L | Optional simultaneous mode: plugins register scalar energy/gradient terms (overlap + boundary + forces + formula) minimised together. *(note)* research-grade; ship K2.1, K2.2, K2.4 first |
-| K2.4 | **Deterministic event-stream decoupling** | M | Every run recorded as a pure JSON event log (seed, steps, events) detached from the canvas: headless CLI sweeps, time-travel replay, standalone HTML export (3.7) from one data source |
+| K2.1 | **Distilled Solution Blueprint (`schemaVersion: 1`)** | M | Flat keys. Recipe: `space`, `geometry`, `container`, `config` (including `config.executor` when a non-inline executor ran attempts), `seedExpression`, `constraintStack`. Result: `status`, `attempts`, `winner`, `finalUnits`, `unitMeta`, `skipped`, `effectiveFit`, `metrics`. Plus `hashes{engine, recipe, result, eventLog}`; `stamp` (now with `build`: `badgeState`, `manifestHash`, `originKind`, `catalogId`, `commit`; informational, never proof), `diagnostics` and `ext` are never hashed. RFC 8785 canonical JSON + SHA-256 with a bundled pure-JS implementation. Absorbs 3.17 |
+| K2.2 | **Post-settlement effective-fit analyzer** | M | Per anchored unit: seed vs actual position in `polar2`, `spherical3`, `hyper`, `cartesian` or `custom` form, wrapped deltas, per-stage displacement (`UnitMeta.moved`), summary statistics. Fillers are counted, not sampled. `fit` is reserved as `null`. Fixes the replay-readout mismatch (1.3) |
+| K2.3 | **Unified constraint energy (`registerConstraintTerm`)** | L | Terms give `unitEnergy`/`pairEnergy`/`globalEnergy` with optional gradients, an interaction `range` and `pairEnergyBatch`. Runs only in `settle.mode: 'energy'` (default `'sequential'`, which keeps the golden check). Kernel-owned optimizer; gradients are finite-difference checked at registration; the final Validate stays authoritative. *(note)* research-grade; ship K2.1, K2.2, K2.4 first |
+| K2.4 | **Deterministic event log** | M | Three levels (`minimal`/`standard`/`verbose`), a fold invariant (events fold to each attempt's `unitsHash`), checkpoints every 500 commits, size caps with `complete:false`. `FDIP.blueprint.verify` has `fold` and `recompute` modes (epsilon 1e-9); `diff`, headless CLI and HTML export read the same data. Imported blueprints are untrusted data and never auto-run code |
+| K2.5 | **`compileQUBO()` adapter** | S-M | Adapter over K2.3 terms for annealers and QUBO solvers. A `Discretizer` supplies candidate placements; the result is a `QUBOProblem` (binary variables, sparse upper-triangular COO, offset, penalty weights, stats, hashes) plus `decodeQUBO()` returning a normal `Patch` with optional deterministic repair. Solver output comes back as `QuboSamples` (K1.9), and the host recomputes every sample's energy in f64. Rejects global terms (`NOT_QUADRATIC`) and unbounded ranges. Decoded results pass the normal Validate stage |
 
-### Phase K3 - Alien-plugin stress tests & contract probes (v0.5.0)
+### Phase K3 - Alien-plugin stress tests and contract probes (v0.5.0)
 
-| # | Item | Size | Deliverable & guarantee |
+| # | Item | Size | Deliverable and guarantee |
 |---|---|---|---|
-| K3.1 | **"Alien plugin" regression suite** (`tests/test_kernel_contract.py`) | M | Headless tests mount synthetic non-circular stress plugins (square units, custom stopping rules, multi-force stacks) on every commit; fail immediately if core assumptions return |
-| K3.2 | **Hot-reload leak & idempotency guard** | S | Mount, hot-reload 5 times and unmount every module while asserting zero duplicate DOM nodes, zero orphaned timers, zero leaked `MutationObserver`s (this is also roadmap 4.2's contract test) |
-| K3.3 | **One-time legacy plugin migration** | M | Move step2a/2b/2c, tolerance_and_clumping and core_ui_layout onto the K1/K2 contracts once, then lock `fdip_host.py` against feature additions. *(note)* "locked" = only additive, versioned API changes (see 4.1) |
+| K3.1 | **Alien-plugin regression suite** (`tests/test_kernel_contract.py`) | M | The K1 acceptance set (1D, 2D non-circular, 3D, custom stop rule, patch-returning Adjust), run on every commit; fails if a circle or 2D assumption returns |
+| K3.2 | **Hot-reload leak and idempotency guard** | S | Mount, hot-reload 5 times, unmount; zero duplicate DOM nodes, orphaned timers or leaked `MutationObserver`s (also 4.2's contract test) |
+| K3.3 | **One-time legacy plugin migration** | M | Move step2a/2b/2c, `tolerance_and_clumping` and `core_ui_layout` onto K1/K2, then lock `fdip_host.py` to additive, versioned API changes |
+| K3.4 | **Canonicalization test vectors** | S | `tests/fixtures/` vectors that the JavaScript and Python canonicalizers must both reproduce byte for byte |
+| K3.5 | **Float-parity golden** | S | Records per-pair accept/reject decisions and efficiency for the default geometry; any new epsilon or comparison form must reproduce them |
 
-### Phase K4 - Zero-trust runtime & anti-evasion verification (v0.6.0)
-Make bypassing static checks structurally useless at runtime and keep plugins from fingerprinting the test environment.
+### Phase K4 - Zero-trust runtime and anti-evasion verification (v0.6.0)
+Make bypassing static checks structurally useless at runtime. The same runner artifact and policy are used in production, CI and the sandbox, so there is no "test mode" for a plugin to detect.
 
-| # | Item | Size | Deliverable & guarantee |
+| # | Item | Size | Deliverable and guarantee |
 |---|---|---|---|
-| K4.0 | **Declarative UI protocol** *(note: prerequisite)* | M | A Worker or `sandbox="allow-scripts"` iframe has no DOM, so isolated plugins describe buttons, popups and charts as JSON and the host renders them. Trusted/official plugins may keep running in-page |
-| K4.1 | **Capability-isolated Worker / sandboxed `<iframe>` runner** | L | Untrusted community plugins run in a locked Web Worker or iframe (no `allow-same-origin`), talking only via structured `postMessage` JSON: no `localStorage`, DOM, cookies or `127.0.0.1` endpoints |
-| K4.2 | **AST static allow-lister (CI gate)** | M | Parse submitted plugins into an AST (not regex); reject `eval`, `new Function`, `fetch`, global `window`/`self` access and dynamic bracket lookups used to hide payloads (replaces the regex scan in 4.2) |
-| K4.3 | **Determinism & fingerprint-resistance probe** | M | In the throwaway CI VM run every plugin twice with identical seeds while randomising screen size, timezone, user-agent and timing; reject plugins whose output varies. *(note)* applies to compute plugins (solvers, geometry, forces), not to UI layout |
-| K4.4 | **Randomised input fuzzing & clock-warp harness** | M | Extreme inputs (`N=0`, `N=5000`, negative tolerances, NaN coordinates) and fast-forwarded timers (`setTimeout`, `Date.now`) to trigger dormant time-bombs before human review |
+| K4.0 | **Declarative UI protocol** *(prerequisite)* | M | Isolated plugins send JSON UI trees (group, text, button, toggle, number, slider, select, table, chart data, progress, modal) into slots (`toolbar`, `sidebar`, `modal`, `completion-action`, with an explicit `group`). The host renders with `textContent` only, inside a host-owned frame showing the plugin name, tier badge and trust label (drawn only by host chrome, K4.5). Limits: 500 nodes, 2 KB strings, no URLs, HTML or styles (tokens only). Events return as `ui.event`. The recorded trees double as the hub's automatic "what it adds" preview |
+| K4.1 | **Capability-isolated runner** | L | Host page, then a relay `<iframe sandbox="allow-scripts">` (opaque origin), then a dedicated Worker from a blob URL. A meta CSP in the relay (`default-src 'none'; script-src 'sha256-<relay>'; worker-src blob:; connect-src 'none'; img-src 'none'; style-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`) is inherited by the Worker, so network, string-eval and imports are blocked by the browser, not by a scan. A `MessageChannel` port is transferred at init; no other channel exists. The shim removes clock, timer, randomness, `navigator`, `screen`, storage and network globals. Fails closed: if the runner cannot be built, untrusted plugins do not load and never fall back to in-page |
+| K4.2 | **AST static allow-lister (CI gate)** | M | Vendored, hash-pinned parser used only in CI. Hard rejects: `eval`, `Function`, any `.constructor` or `__proto__` access, `import`/`import()`/`importScripts`, network and storage globals, top-level `window`/`self`/`globalThis`/`this`, `with`, dynamic computed keys that are not provably numeric. Review flags (not auto-reject): long or base64-like string literals, `atob`, `String.fromCharCode` chains, opaque minification, and use of a reserved mark or badge word outside the allowed attribution phrases (`RESERVED_TERM`, K4.5). Output is a hashed `StaticReport`. Defence in depth: the runner's CSP already blocks string-eval at runtime |
+| K4.3 | **Determinism and fingerprint-resistance probe** | M | Each compute plugin runs repeatedly on identical recipes while viewport, locale, timezone, user agent, device scale, CPU throttle, message-delivery jitter and wall-clock date are varied. Passes iff `hashes.result` and the outbound message transcript are byte-identical within one engine, and within epsilon across Chromium and Firefox. A shim-integrity check compares the Worker's reachable global names against a pinned allow-list |
+| K4.4 | **Fuzzing, counter-bomb and clock-warp harness; `VerificationReport`** | M | Seeded, reproducible corpora: extreme inputs (`N` in 0, 1, 5000, 50000; tolerances at the extremes; dimensions 1, 2, 3, 8, 32; coincident units; degenerate containers; scales 1e-12 to 1e12; zero quaternions), mutated messages against the host validator (wrong types, oversize, deep nesting, `__proto__` keys), 200+ fresh and long-lived runs to catch count-triggered bombs, adversarial `storage.plugin` contents, and virtual time-warp of host timers. Merges K4.2-K4.4 and observed-vs-declared capabilities into a hashed `VerificationReport` that the hub pipeline (4.8) attaches to each catalog entry |
+| K4.5 | **Build provenance and trust labels** | M | Brand and build identity derived by the host from signed hashes: `brand.json`, optional `branding.json`, a signed `MANIFEST.json`, a host-computed `BuildIdentity`, badge states `verified-playced` / `custom-build` / `developer-build` / `unverified-build`, tier-versus-label separation, `stamp.build`, host-drawn badges and a `RESERVED_TERM` review flag. Stage 1 (v0.4.5, unsigned) and stage 2 (v0.6.0, signing and tier gating) |
+
+**K4.1 contract details**
+- **Tiers** (assigned by the host from the bundled `MANIFEST` or hub catalog hash, never from the plugin's own claim): `official` (in-page, and only when its hash is listed in a manifest signed by an official key, see K4.5), `verified` (hub, hash-pinned, isolated), `unverified` (manual install, isolated, labelled), and `executor` (a separate user-installed class for WebGPU, WASM, server and annealer back ends; in-page or in the launcher, explicit warning, never one-click from the hub until it has its own review policy).
+- **Envelope:** `{v, kind: hello/init/call/result/error/event/cancel/bye, channel, id, seq, method, params, result, error}`. Every inbound message is re-validated as plain JSON (depth, size, key denylist, no prototypes) after the browser's structured clone.
+- **Handshake:** the host sends `init` (api version, instance id, code hash, granted capabilities, limits); the plugin answers `hello` with its manifest and all registrations. Registrations are accepted only inside `hello`; late registration is denied. The runner reports the hash of the bytes it executes; a mismatch kills it.
+- **Capabilities** (deny by default, requested in `meta.caps`, granted by tier policy and user consent): `reg.stage`, `reg.geometry`, `reg.solver`, `reg.term`, `reg.projector`, `reg.discretizer`, `ui.declare`, `state.read.units` (neighbourhood slices or a `PackBuffer`), `state.read.meta`, `config.read`, `log.write` (rate-limited), `storage.plugin` (host-held, 64 KB quota), `compute.packbuffer`. Never grantable to isolated plugins: network, filesystem, DOM, clipboard, timers, clock, randomness, plugin-to-plugin channels, `reg.executor`.
+- **Limits:** 1 MiB per message, depth 16, 64 calls in flight, 2 s default call timeout (stage-configurable up to 30 s), flood threshold 2000 messages per second. Timeout or flood terminates the runner; three strikes disable the plugin for the session. Hot reload is terminate plus respawn, so nothing can leak.
+- **Hot-path rule:** isolated geometry and term providers are called only through batch methods (`clearanceBatch`, `pairEnergyBatch`). Official in-page providers keep single-pair calls.
+- **Spike K4.1-S0 (before building):** prove in Chromium, Firefox, `file://` single-file builds and the Steam Deck browser that a blob Worker inside a sandboxed `srcdoc` iframe inherits the CSP, that `eval` and `fetch` are blocked, that port transfer and transferable buffers work, and that termination is immediate.
+- **Residual risks (honest limits):** DNS prefetch and similar browser leaks are only partly covered by CSP; side channels such as spin-loop timing are out of scope; dormant input-keyed triggers can evade fuzzing; and no review proves harmlessness. The design layers defences rather than trusting any single check. The only data an isolated plugin can ever exfiltrate is what the host chooses to send it.
+
+**K4.5 contract details**
+- **Marks.** *PlayCED* and *FDIP Engine* are both reserved project marks, and the "Verified" family of badges is reserved to the official catalog. The code itself stays AGPL-3.0-or-later. Descriptive attribution is explicitly permitted: compliant forks may say `[Fork Name] — based on FDIP Engine`, and plugins may say `for PlayCED` or `FDIP-compatible`. The legal wording belongs in `TRADEMARK.md` (L.3; the maintainer and ideally a lawyer, since this roadmap is not legal advice).
+- **Honest limits.** Software cannot stop a fork from lying; the AGPL allows modification. The design makes the honest path automatic, lets users verify a build outside the app, and ties privileges to signed hashes. Remedies for misuse of the marks are legal, not technical.
+- **Files.**
+  - `brand.json`: reserved marks, reserved badge words, allowed attribution phrases, display templates, official key ids.
+  - `branding.json` (optional): a fork's own `name` (it must not contain a reserved mark after NFKC and confusable folding) and its source URL for L.4. This is the sanctioned fork path, so complying is the easy route.
+  - `MANIFEST.json`: `{schemaVersion, product, engineVersion, kernelApi, pluginApi, build{source, commit, reproducible, bundler}, files[{path, sha256, size, role}], plugins[{id, version, sha256}], catalog{id, keyIds[]}, signature{keyId, alg:'ed25519', sig}}`, signed over its canonical JSON minus `signature`. `LICENSE` is excluded. Builds are reproducible (sorted files, LF line endings, no timestamps in hashed content) so third parties can rebuild and compare `manifestHash`.
+- **`BuildIdentity`** is computed by the host and cannot be set by a plugin or a blueprint: `{schemaVersion: 1, origin{kind, source, commit}, manifestHash, catalog{id, trust}, modified, badgeState}`.
+- **Tier is not label.** The tier (K4.1) controls how a plugin runs; the label is a branding claim. A locally edited bundled plugin drops from `official` to `unverified`, which means isolation (a banner-marked developer override exists). A custom catalog the user chose to trust (adding one needs a confirmation dialog showing the key fingerprint) gives its plugins the `verified` tier mechanically but the label "Custom catalog". "Verified by Security Team" is reserved to the official catalog key.
+- **Blueprint.** `stamp.build` is unhashed and informational. An imported stamp is shown as a claim, because only `verify` (recompute) proves anything. `hashes.engine` is unchanged.
+- **UI.** Build badges and plugin trust labels are drawn only by host chrome, from `BuildIdentity` and catalog data. Plugin-supplied strings are normalized and matched against `brand.json`; a match outside the allowed phrases raises a `RESERVED_TERM` review flag (also applied to hub listings) and is fenced inside the plugin's frame. The About dialog (1.6) shows the badge, the source link (L.4) and a `TRADEMARK.md` link.
+- **Outside the app.** A pure-JS, verify-only Ed25519 runs in the host; `tools/verify_build.py` is a vendored pure-Python verifier so a user can check a download before running it. The in-app check is a UX guard that the code attests about itself, not a security boundary.
+- **Phasing.** Stage 1 (v0.4.5, with K2.1): compute `manifestHash`, show `developer-build` or `unverified-build`, fill `stamp.build`. Stage 2 (v0.6.0, with K4): signing, `verified-playced`, tier gating, signed catalog. **Spike K-P0** picks the signature format (minisign, OpenSSH signatures or raw Ed25519) before stage 2.
+- **Edge cases.** A bundle embeds each source in a marked region and re-hashes it at start; the manifest cannot hash itself, so its hash travels in the signature. Offline and Steam Deck use work because every check is local, and the revocation list shows "last checked". There is no phone-home.
+
+| `badgeState` | Condition | Shown as |
+|---|---|---|
+| `verified-playced` | Manifest signed by an official key, every file hash matches, official catalog | `PlayCED — an FDIP Engine` plus "Verified build" |
+| `custom-build` | Official manifest but a file differs, or a valid `branding.json` without an official signature | `[Fork Name] — based on FDIP Engine`, or `Custom build — based on FDIP Engine` when no name is set |
+| `developer-build` | No manifest (git checkout) | `Developer build — based on FDIP Engine` |
+| `unverified-build` | Manifest unsigned, signature missing or key unknown | `Unverified build — based on FDIP Engine` |
+
+*Precedence (note):* verified first; then an official-key manifest with differences gives `custom-build`; then a valid `branding.json` gives `custom-build`; then no manifest gives `developer-build`; otherwise `unverified-build`. The reserved marks appear as a build's own name only in the verified state.
+
+### Phase K5 - Showcase examples (`plugins/examples/`, v0.5.5)
+Prepackaged presets that prove the contracts with real-world-shaped problems. Each example is a folder `plugins/examples/<name>/` with its plugin file(s), a `preset.json` recipe, a short `README.md` guide, and a test, and it uses the **public API only**. They can ship once K3.3 freezes the kernel; once K4 exists they also run through the K4 verification as dogfood. Engineering numbers (spacings, densities, tolerances) are **preset parameters that cite a source**, never claims from memory (see 3.13). These are layout demonstrations, not engineering sign-off tools.
+
+| # | Item | Size | Deliverable |
+|---|---|---|---|
+| K5.1 | **Laser scrap nesting with keep-out holes** | M | 2D polygon geometry (convex shapes, a discrete rotation set) and a sheet container with `holes` (defects, bolt holes) and `inset` (edge margin); kerf as a positive tolerance; Fill mode; metrics: sheet utilisation and units placed; DXF export (3.6) as a stretch goal. Test: no overlaps, no unit touches a hole or margin, golden blueprint hash. Absorbs 3.8 and the scrap-sheet part of 3.16 |
+| K5.2 | **Anisotropic turbine wake arrays** | M | 2D wake-ellipse geometry: required spacing is larger along the wind axis than across it, with wind direction taken from `orientation`; asymmetric physics resolved conservatively (`min` of both directions); lease polygon with exclusion holes; Fill mode; metric: turbines placed and spacing efficiency. No yield or wake-deficit model, and spacing multiples are cited preset parameters |
+| K5.3 | **3D sintering Z-slices** | M | 3D geometry (balls, optionally ellipsoids) in a cylinder or box build volume with a floor and a directional settle (gravity-style Adjust plugin until 3.2 lands); a `z-slice` `ViewProjector` with a slider using `geometry.section`, a top-down `shadow` view, and a declarative chart of density per slice. Compare against sourced reference densities |
+| K5.4 | **4D space-time drone corridors** | M | 4D geometry `[x, y, z, t]`; units are reservation bubbles with spatial and temporal separation, the temporal axis weighted to length-equivalents; corridor container with space-time `holes` (no-fly zones with time windows); `time-slice` and `x-t` projectors; Fill mode counts conflict-free reservations. A slot-allocation demo, not flight dynamics |
+| K5.5 | **N-D quasicrystal codebooks** | M | Dimensions 5 to 12 (cap 32), ball-in-box or torus container, a quasi-periodic Weyl-style seed formula versus random and lattice baselines; `logMeasure` for density at high `d`; metrics: minimum distance, density, neighbour counts. Showcases `PackBuffer` and `BatchExecutor` for the O(N squared) checks. Reference values from a sourced data file; makes no claim of beating known codes |
+
+*Shared acceptance:* each example loads in the Lite Sandbox mock, produces a Blueprint whose recipe hash is stable, passes `verify` in both modes, and ships a headless run recipe for the launcher.
+
+### Phase K6 - Polyglot server and quantum bridge (v0.7.0)
+Lets high-performance servers and quantum hardware run plugins in their native languages (Python, Rust, C++, CUDA, Qiskit or OpenQASM wrappers) over the `fdip-bridge@1` protocol (spec: K1.9), consuming `PackBuffer`, `BatchJob` JSON or `QUBOProblem` and returning results that the host validates in f64. In-browser accelerators (inline, Worker, WebGPU) stay in the K4.1 `executor` class and do not use the bridge. Roles S and Q ship first because they are far cheaper to build than a full native executor.
+
+| # | Item | Size | Deliverable and guarantee |
+|---|---|---|---|
+| K6.1 | **Launcher broker and `bridge.json`** | L | The launcher is the broker, because a browser cannot spawn processes. Routes under `/bridge/v1/`, a per-session bearer token for the browser-to-launcher hop, argv-only launch (no shell) with an allow-listed environment, timeouts and kill on cancel, `fallback: 'inline'` or `'fail'`. Endpoints exist only in a user-edited local `bridge.json`, never from the hub, each with consent bound to a hash of its config entry; nothing auto-starts. Loopback by default; a remote endpoint needs an allowlist plus per-run consent ("your layout leaves this machine"). Unavailable to standalone `file://` builds, because the servers reject foreign origins |
+| K6.2 | **Reference Role S endpoint** (pure stdlib Python) | M | `settle.run` over a `PackBuffer` (returns a delta or `Patch`) and batch clearance. Serves as the template for Rust and C++ authors |
+| K6.3 | **Reference Role Q endpoint** | M | `qubo.solve` with an exact brute-force solver for small problems and simulated annealing. Qiskit and OpenQASM adapters are documented as optional dev-only dependencies, and cloud or API keys stay in the endpoint's environment, never in the browser or a Blueprint |
+| K6.4 | **Conformance suite** (`tests/conformance/` runner) | M | Runs the K1.9 vectors against any endpoint and writes a hashed `ConformanceReport`. A pass earns the self-run label `conformant`, never "Verified" |
+| K6.5 | **Role E native executor** *(stretch)* | L | A native port of the default geometry and stack: `supports.stack` declares which JS `codeHash`es it ports, and an unsupported entry returns `UNSUPPORTED_STACK` so the host can fall back to `InlineExecutor`. Must pass the conformance vectors first |
+
+**K6 contract details**
+- **Roles.** S receives a `PackBuffer` plus terms and returns a delta or `Patch`. E receives a `BatchJob` and streams `AttemptResult`s. Q receives a `QUBOProblem` plus `{shots, timeLimitMs, seed?}` and returns `QuboSamples` (bitstrings, energies, occurrences, solver kind and backend).
+- **Host validation.** S: `unpack` to an atomic Patch, fixed rows untouched, a displacement cap, Validate in f64. E: revalidate units, recompute metrics and `unitsHash`. Q: recompute each sample's energy from `Q` in f64 (annealer coefficient precision then affects quality, never correctness), `decodeQUBO` with optional repair, Validate.
+- **Provenance.** `AttemptResult.executor` gains `transport`, `language`, `hardware?` and `deterministic`; the recipe records `config.executor`. A non-deterministic source makes `verify(recompute)` return `NONREPRODUCIBLE_SOURCE`; fold-verify and revalidation still apply.
+- **Trust.** Endpoints are native code outside any sandbox, so this is the highest-privilege feature. No OS sandbox is promised; containers or `bwrap` are documented as the user's choice.
+- *Acceptance:* reference endpoints pass conformance; the host rejects an endpoint that returns inflated metrics, overlapping units, `NaN`, an oversized frame or a wrong protocol version; QUBO energies are always host-recomputed; a non-deterministic run blocks recompute-verify.
 
 ## Tier 2 - Solve Mode, calibration, structure
 
@@ -111,7 +195,7 @@ Today `R` (container size), `r0` (unit size) and `N` (unit count) are typed in i
 | C | **Fit units, hexagon / square / custom polygon.** Closed-form minimal scale for the formula's layout, then iterative refinement that re-places units against the boundary and binary-searches the size | Old "Shrink-Wrap" item |
 | D | **Compare algorithms in the chosen mode** ✦: run every selected growth pattern and rank them ("smallest container for N = 60", "most units in R = 160"), reusing the Series benchmark | |
 
-Both modes respect signed tolerance and clumping; the ledger records mode, free variable and result. *After v0.4.0 each mode is a `registerSolverMode` plugin, not core code.*
+Both modes respect signed tolerance and clumping; the ledger records mode, free variable and result. *After v0.4.0 each mode is a `registerSolverMode` plugin, not core code.* Fit requires the container kind's `scale` (and `enclose` for enclose mode); holes keep their absolute size when a container is scaled.
 
 ### Other Tier 2 items
 
@@ -139,14 +223,14 @@ Both modes respect signed tolerance and clumping; the ledger records mode, free 
 
 | # | Item | Size | Notes |
 |---|---|---|---|
-| 3.1 | `interior_shapes.js`: hexagons, squares, capsules, ellipses via SAT / Minkowski clearance | L | A `registerGeometry` provider (K1.2); Solve Mode then works for them |
-| 3.2 | **Forces & contact model** (`external_forces.js`) ✦ as Adjust-stage plugins (K1.1): forces *propose* movement, one contact solver *enforces* the signed-tolerance rule, so clumping becomes the "inward gravity" force and every force is overlap-safe. Includes directional gravity, attraction/repulsion points, boundary push, anchor bias, force presets ("settle like sand", "pack toward a corner") | M-L | Design note in IDEAS.md section 1 |
+| 3.1 | `interior_shapes.js`: hexagons, squares, capsules, ellipses via SAT / Minkowski clearance | L | A `registerGeometry` provider (K1.2); Solve Mode then works for them; K5.1 is the first example |
+| 3.2 | **Forces & contact model** (`external_forces.js`) ✦ as Adjust-stage plugins (K1.1) and K2.3 constraint terms: forces *propose* movement, one contact solver *enforces* the signed-tolerance rule, so clumping becomes the "inward gravity" force and every force is overlap-safe. Includes directional gravity, attraction/repulsion points, boundary push, anchor bias, force presets ("settle like sand", "pack toward a corner") | M-L | Design note in IDEAS.md section 1 |
 | 3.3 | **Soft contact option** ✦: units may compress with a stiffness setting instead of a hard stop (canopies, foam, cells); off by default | M | After 3.2 |
 | 3.4 | **Shake / anneal** ✦: small seeded jostle with cooling to escape jammed layouts; reproducible | M | After 3.2 |
 | 3.5 | **Export: SVG and CSV** | S-M | |
 | 3.6 | **DXF export** ✦ (plain-text format read by laser cutters and CNC software) | S-M | |
 | 3.7 | **Interactive HTML export** ✦: one self-contained file with the final layout and slow-motion replay, no server needed | M | Teaching, forum posts, papers |
-| 3.8 | **Keep-out zones / holes** ✦: draw regions units may not enter (bolt holes, wood knots, sheet defects) | M | Essential for real nesting |
+| 3.8 | **Keep-out zones / holes** ✦: draw regions units may not enter (bolt holes, wood knots, sheet defects) | M | **Absorbed by `Container.holes` (K1.2)** and demonstrated by K5.1; the drawing UI remains open. Essential for real nesting |
 | 3.9 | **Real-world units and product presets** ✦: millimetres/inches; coins, washers, bottle caps, pipes, rods; kerf and clearance | M | |
 | 3.10 | **Robustness score** ✦: jitter sizes/positions by +/- x % many times and report how efficiency degrades | M | Tells engineers if a layout survives real tolerances |
 | 3.11 | **A/B compare with diff** ✦; **session autosave, undo/redo** ✦ | M | |
@@ -154,8 +238,8 @@ Both modes respect signed tolerance and clumping; the ledger records mode, free 
 | 3.13 | **Gap to best-known** ✦: compare against a *sourced* reference data file (contributors extend it; no numbers from memory) | M | Makes the efficiency chart credible |
 | 3.14 | **Teaching mode** ✦: guided tour, annotated "why does efficiency jump around (sawtooth)?", classroom experiments, printable handouts | M | |
 | 3.15 | `workstation_mode.js`: Steam Deck vs ultrawide defaults; hotkeys (Space run/pause, Esc close, 1-9 inspect attempt) plus **gamepad navigation, colour-blind-safe palettes, large-text mode, shipped Steam Input profile** ✦ | M | |
-| 3.16 | `plugins/examples/` (RF guard-band preset, scrap-sheet nester) and **`docs/PLUGIN_AUTHORING.md`** ✦: API reference + skeleton + sandbox rules + copy-paste prompt so anyone can use any AI assistant to write a valid plugin | S | |
-| 3.17 | `schemaVersion` in stored/exported blueprints; reproducibility stamp (engine version + all parameters) in every export ✦ | S | Do before blueprints multiply |
+| 3.16 | **`docs/PLUGIN_AUTHORING.md`** ✦: API reference + skeleton + sandbox rules + copy-paste prompt so anyone can use any AI assistant to write a valid plugin | S | The examples part is **absorbed by Phase K5**; the RF guard-band preset stays a Tier 6 domain pack |
+| 3.17 | **ABSORBED by K2.1** - `schemaVersion` in stored/exported blueprints; reproducibility stamp (engine version + all parameters) in every export ✦ | S | Delivered through the Blueprint `recipe` and `stamp` |
 
 ## Tier 4 - Trusted community platform (maintainer's design)
 
@@ -181,6 +265,7 @@ Both modes respect signed tolerance and clumping; the ledger records mode, free 
 |---|---|
 | **Verified by Security Team** | Passed steps 2-4 for this exact hash; shows reviewers and date |
 | **Official** | Maintained in the main repository |
+| **Custom catalog** | Listed by a catalog the user chose to trust; never shown as Verified by Security Team |
 | **Popular** | Community votes / stars; no tracking (an opt-in anonymous install counter may come later) |
 | **Community group tags** | Education, RF/Antenna, Maker/Nesting, Agroforestry, Research, Accessibility... |
 | **Compatible / Needs update** | Matches the current plugin API version or not |
@@ -192,8 +277,8 @@ Both modes respect signed tolerance and clumping; the ledger records mode, free 
 |---|---|---|---|
 | 4.1 | **Plugin API versioning** ✦: `FDIP.apiVersion`, `meta.api`, written deprecation policy | S-M | Otherwise one core change silently breaks every community plugin |
 | 4.2 | **Sandbox contract tests + permission scanner** ✦ | M | The duplicate-button bugs fixed in 0.2.0 are what this catches |
-| 4.3 | **Safe expression evaluator in the browser** ✦ (no `new Function`), compile once and reuse | M | Formulas currently run as JavaScript; required before sharing formulas, and a speed-up |
-| 4.4 | **Recipes + Verify** ✦: one text string describes a run; a button recomputes and confirms the claimed efficiency | S-M | Trust by recomputation |
+| 4.3 | **Safe expression evaluator in the browser** ✦ (no `new Function`), compile once and reuse | M | Formulas currently run as JavaScript; required before sharing formulas, and a speed-up. The language is `fdip-expr@1`, the only seed language that may auto-run from an imported blueprint |
+| 4.4 | **Recipes + Verify** ✦: one text string describes a run; a button recomputes and confirms the claimed efficiency | S-M | Trust by recomputation; the recipe is the Blueprint `recipe` hash and Verify uses `recompute` mode |
 | 4.5 | **Report a problem / copy diagnostics** ✦ (launcher + host) pre-filling a forum post or issue with version, OS, plugin list and last error, reviewed by the user first; "Share to Gallery" | S | Right after the repo is public |
 
 ### Platform
@@ -202,8 +287,8 @@ Both modes respect signed tolerance and clumping; the ledger records mode, free 
 |---|---|---|---|
 | 4.6 | **Community forum.** Community-run and community-moderated, with a separate **Security Reviewer** group (not the same as forum moderators). Start on **GitHub Discussions** (free, searchable, roles map to moderators and reviewers) and move to a dedicated forum if the community outgrows it | S to start | Maintainer's design; hosting choice can change later |
 | 4.7 | **Reviewer program and policy**: how reviewers are chosen, the checklist, conflict-of-interest rule, appeals, response times; published as `docs/SECURITY_REVIEW.md` | S-M | The process matters as much as the code |
-| 4.8 | **Verification pipeline in CI** (steps 2-3 above, automated report attached to each submission) | L | Builds on 4.1-4.2 |
-| 4.9 | **Hub client in the launcher**: browse and search `catalog.json` (static file, hashes, tags, badges, previews), offline snapshot for Steam Deck, install = download -> hash must match -> preview -> confirm -> install -> hot-reload, keep the last 3 versions with one-click rollback ✦, revocation check | L | Builds on 4.8 |
+| 4.8 | **Verification pipeline in CI** (steps 2-3 above, automated report attached to each submission) | L | Builds on 4.1-4.2; consumes K4's `VerificationReport` |
+| 4.9 | **Hub client in the launcher**: browse and search `catalog.json` (static file, hashes, tags, badges, previews), offline snapshot for Steam Deck, install = download -> hash must match -> preview -> confirm -> install -> hot-reload, keep the last 3 versions with one-click rollback ✦, revocation check | L | Builds on 4.8; the catalog is signed with the catalog key (K4.5) |
 | 4.10 | **Formula packs** ✦ (JSON data, run through 4.3), the safest thing for non-coders to share; same review path, lighter | M | |
 | 4.11 | **Challenges** ✦ ranked by verified recipes | S | Needs 4.4 and Solve Mode |
 | 4.12 | **Repo hygiene** ✦: `CITATION.cff` + Zenodo DOI, code of conduct, issue/PR templates, `CODEOWNERS`, `good first issue` labels | S each | Cheap; makes the repo look and feel maintained |
@@ -215,8 +300,8 @@ Both modes respect signed tolerance and clumping; the ledger records mode, free 
 
 | # | Item | Size |
 |---|---|---|
-| 5.1 | **Speed** ✦: compile each formula once (today it is rebuilt on every evaluation); grid-accelerated overlap checks in the host (clumping already uses one); **Web Worker** sweeps so the page never freezes and "Concurrent" is real parallelism | M |
-| 5.2 | **Bundler:** `MANIFEST.json` with SHA-256 of every bundled plugin + auto changelog ✦; custom build wizard with presets *Classroom / Maker / Researcher* ✦; dependency-aware ordering ✦; single double-clickable `.pyz` via `zipapp` ✦; size/health report ✦; release helper (bundle, test, manifest, release notes) ✦ | M |
+| 5.1 | **Speed** ✦: compile each formula once (today it is rebuilt on every evaluation); grid-accelerated overlap checks in the host (clumping already uses one); **Web Worker** sweeps so the page never freezes and "Concurrent" is real parallelism (the worker pool is the first non-trivial `BatchExecutor`, K1.6) | M |
+| 5.2 | **Bundler:** `MANIFEST.json` with SHA-256 of every bundled plugin + auto changelog ✦; custom build wizard with presets *Classroom / Maker / Researcher* ✦; dependency-aware ordering ✦; single double-clickable `.pyz` via `zipapp` ✦; size/health report ✦; release helper (bundle, test, manifest, release notes) ✦; the manifest is signed and builds are reproducible (K4.5) | M |
 | 5.3 | **Sandbox:** real fixtures (stored blueprints, empty, N = 5000, jammed, non-circular) ✦; plugin wizard that scaffolds a skeleton ✦; profiler for mount time and observers ✦ | M |
 | 5.4 | **Launcher:** **Plugin Bisect** ✦ (finds *which* plugin breaks the UI by disabling halves and asking "better?"); profiles ("Classroom", "Dev", "Minimal") ✦; headless CLI + queue (`--headless recipe.json --out results/`) ✦; update checker (notify only) ✦; diagnostics bundle (one zip) ✦; workspace health with one-click fixes ✦; gamepad-friendly launcher and documented "add to Steam" steps ✦ | M |
 | 5.5 | Launcher language picker (after 4.13) ✦ | S |
@@ -225,7 +310,7 @@ Both modes respect signed tolerance and clumping; the ledger records mode, free 
 
 All ✦ unless noted.
 
-- **Spheres and higher dimensions:** the same growth-formula idea on a sphere and in 3D, as a plugin family.
+- **Spheres and higher dimensions:** the same growth-formula idea on a sphere and in 3D, as a plugin family. Partly pulled forward as K5.3-K5.5 on the N-D contract.
 - **Learn the formula:** given a target density map or hand-drawn arrangement, search for a formula that reproduces it.
 - **Domain packs:** RF array guard bands, solar-field spacing, orchard layouts, scrap-sheet nesting; each a formula pack plus presets plus a short guide (these domains came from Zeflrur's original use-case list).
 - **Physical test loop:** export to DXF/SVG, cut or print it, photograph it, import the photo and compare to the prediction.
@@ -239,19 +324,25 @@ Decided by the maintainer in 0.2.2: the code is under the **GNU AGPL v3.0 or lat
 |---|---|---|
 | L.1 | **Plugin license policy** ✦: whether separately written plugins loaded into the app count as part of the program is genuinely unsettled; decide and publish a rule. Suggested start: hub-listed plugins must use an OSI-approved license compatible with the AGPL, authors keep their copyright | Decide before 4.9 ships |
 | L.2 | **Contribution terms** ✦: choose between the Developer Certificate of Origin (`Signed-off-by:` on commits) and a Contributor License Agreement. Relicensing or dual-licensing later needs every contributor's consent, so decide *before* outside contributions arrive | Decide before the repo advertises for contributors |
-| L.3 | **Name and logo policy** ✦: the AGPL does not protect the project's name; consider a short naming/trademark policy so modified forks are not mistaken for the original | |
-| L.4 | **Source-offer visibility** ✦: the About dialog (1.6) links to the source; keep that link when anyone deploys a modified version as a network service | |
+| L.3 | **Name and logo policy** ✦: **direction decided 2026-12-01.** *PlayCED* and *FDIP Engine* are both reserved project marks, and the "Verified" family of badges is reserved to the official catalog. Descriptive attribution stays permitted: compliant forks use `[Fork Name] — based on FDIP Engine`, and plugins use `for PlayCED` or `FDIP-compatible`. The AGPL does not itself protect names, so the wording goes into a short `TRADEMARK.md` (maintainer and, ideally, a lawyer; this roadmap is not legal advice). The technical side is K4.5 | Draft before 4.9 ships; K4.5 stage 1 does not need it |
+| L.4 | **Source-offer visibility** ✦: the About dialog (1.6) links to the source; keep that link (and the `TRADEMARK.md` link) when anyone deploys a modified version as a network service | |
 | L.5 | **`LICENSE` file**: use the official AGPL-3.0 text from gnu.org. It is intentionally not included in release zips from this project's assistants | Maintainer's copy is authoritative |
 
 ## Recommended order
-1. **v0.4.0: Phase K1 (K1.1-K1.3), feature work paused.** Verified by `tests/test_kernel_contract.py`; then K1.4-K1.5.
-2. **K3.1-K3.3** (alien-plugin tests, leak guard, one-time migration), then freeze the core. **K2.1** schema alongside.
-3. **Tier 2 / 3 as plugins:** 2.1 Solve Mode (A+B), 3.2 forces and clumping, 3.1 interior shapes; **K2.2, K2.4**, then 1.3 replay (falls out of K2.2/K2.4) and 1.4 UI cleanup.
-4. **4.12 and 4.5** (repo hygiene, "Report a problem"), **L.1-L.2** decisions, **4.6** forum on GitHub Discussions (can happen any time, independent of the kernel).
-5. **K4.0-K4.4**, then **4.3-4.4** foundations, **4.7** reviewer policy, **4.8** pipeline, **4.9** hub, **4.10** formula packs.
-6. 2.2 calibrator, 2.3 inspector, then Tiers 3, 5 and 6 as interest dictates.
+1. **v0.4.0: Phase K1 (K1.1-K1.3, K1.6, K1.7, the K1.8 doc and JSON Schemas, the K1.9 spec and vectors), feature work paused.** Start by recording the 0.3.1 golden facts; verified by `tests/test_kernel_contract.py`; then K1.4-K1.5. Run spike K4.1-S0 early, in parallel, because it can reshape K4.
+2. **v0.4.5: Phase K2** (K2.1 and K2.2 first, then K2.4, K2.5, and K2.3 last) together with **K4.5 stage 1** (unsigned `BuildIdentity`, `stamp.build`).
+3. **v0.5.0: K3.1-K3.5**, then freeze the core.
+4. **v0.5.5: Phase K5** examples (K5.1 and K5.2 first, then K5.3-K5.5), alongside Tier 2 / 3 as plugins: 2.1 Solve Mode (A+B), 3.2 forces and clumping, 3.1 interior shapes; then 1.3 replay (falls out of K2.2/K2.4) and 1.4 UI cleanup.
+5. **4.12 and 4.5** (repo hygiene, "Report a problem"), **L.1-L.3** decisions (L.3 now has a decided direction), **4.6** forum on GitHub Discussions (independent of the kernel). Run **spike K-P0** (signature format) before stage 2 of K4.5.
+6. **v0.6.0: K4.0-K4.4 and K4.5 stage 2** (signing, tier gating, signed catalog), then **4.3-4.4**, **4.7**, **4.8**, **4.9** hub, **4.10** formula packs.
+7. **v0.7.0: Phase K6** (K6.1 broker first, then K6.2 and K6.3, then K6.4; K6.5 only if wanted).
+8. 2.2 calibrator, 2.3 inspector, then Tiers 3, 5 and 6 as interest dictates.
 
 ## Working method
 - One feature per session. Provide the plugin(s), the current `fdip_host.py`, this file and `HANDOFF_PASSOFF.md`.
 - Commit after every working build, naming the plugin and version, with an `Assisted-by:` trailer where an AI tool helped.
 - Run `python3 -m unittest discover -s tests -t "." -v` before committing; regenerate `HANDOFF_PASSOFF.md` at the end of a session.
+- **Contract freeze:** a schema listed in `docs/KERNEL_CONTRACTS.md` changes only additively; any breaking change bumps its `schemaVersion` and ships a `migrate` and a test vector.
+- **Spike before build:** anything that depends on browser security behaviour (K4.1) is proven in a throwaway spike across the target browsers before it is written into a plugin API.
+- **Provenance is host-derived:** badges, build names and trust labels come from `BuildIdentity` and catalog data, never from plugin or blueprint text.
+- **Back ends are untrusted:** anything returned by an executor, bridge endpoint or annealer is revalidated and recomputed by the host before it is believed.
