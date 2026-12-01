@@ -5,8 +5,8 @@
   const MODULE = {
     meta: {
       name: "step2b_graph",
-      version: "1.0.0",
-      requires: new Array("getSessions", "getLeader", "getConfig", "addToolbarButton", "openPluginModal")
+      version: "1.1.0",
+      requires: new Array("getSessions", "getLeader", "getConfig", "addToolbarButton", "openPluginModal", "fitCanvas", "watchCanvas")
     },
 
     validate(api) {
@@ -44,7 +44,9 @@
         const leader = api.getLeader();
         if (!sessions.length) return;
 
-        const W = cvs.width, H = cvs.height;
+        const fit = api.fitCanvas(cvs);               // buffer matches the on-screen size: no stretched text or dots
+        const W = fit.w, H = fit.h;
+        ctx.setTransform(fit.dpr, 0, 0, fit.dpr, 0, 0);
         const padL = 44, padR = 18, padT = 22, padB = 30;
         const plotW = W - padL - padR;
         const plotH = H - padT - padB;
@@ -147,6 +149,13 @@
         });
       }
 
+      function drawChart(canvasId) {
+        const el = document.getElementById(canvasId);
+        if (!el) return;
+        api.watchCanvas(el, () => renderChartCanvas(canvasId));
+        renderChartCanvas(canvasId);
+      }
+
       function buildGraphCardHtml(canvasId) {
         return `
           <div id="step2bGraphCard" style="background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px;">
@@ -158,7 +167,7 @@
                 <span style="color:#22c55e;">&#9679; Winner</span>
               </span>
             </div>
-            <canvas id="${canvasId}" width="360" height="190" style="width:100%;border-radius:6px;"></canvas>
+            <canvas id="${canvasId}" style="width:100%;aspect-ratio:360/190;display:block;border-radius:6px;"></canvas>
           </div>
         `;
       }
@@ -168,7 +177,7 @@
         const metricsCol = document.getElementById("step2aMetricsCol");
         if (metricsCol && !document.getElementById("step2bGraphCard")) {
           metricsCol.insertAdjacentHTML("beforeend", buildGraphCardHtml("step2bModalCanvas"));
-          renderChartCanvas("step2bModalCanvas");
+          drawChart("step2bModalCanvas");
         }
       });
       observer.observe(document.body, { childList: true, subtree: true });
@@ -182,7 +191,7 @@
           </div>
           ${buildGraphCardHtml("step2bStandaloneCanvas")}
         `);
-        setTimeout(() => renderChartCanvas("step2bStandaloneCanvas"), 20);
+        setTimeout(() => drawChart("step2bStandaloneCanvas"), 20);
       });
     }
   };

@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 
 PLUGIN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plugins")
 # Safe mode (set by the launcher): serve the core simulator with no plugins.
-VERSION = "0.2.2"
+VERSION = "0.3.1"
 SAFE_MODE = bool(os.environ.get("FDIP_SAFE_MODE"))
 
 # --- Local-only request guard -------------------------------------------------
@@ -123,7 +123,7 @@ HTML_APP = r"""<!DOCTYPE html>
   .badge-leader { background: #14532d; color: #86efac; }
   .badge-overtaken { background: #7f1d1d; color: #fca5a5; }
   .badge-testing { background: #1e3a8a; color: #93c5fd; }
-  .attempt-canvas { width: 100%; height: 240px; display: block; cursor: crosshair; }
+  .attempt-canvas { width: 100%; height: 240px; display: block; cursor: crosshair; }   /* height is refined by script */
   .modal-backdrop {
     display: none; position: fixed; inset: 0; background: #000000aa;
     align-items: center; justify-content: center; z-index: 50;
@@ -146,6 +146,7 @@ HTML_APP = r"""<!DOCTYPE html>
   <div>
     <h1>FDIP Modular Host</h1>
     <div class="hint">Core Engine + Live Plugin Updater (&tau; = 2&pi;)</div>
+    <div class="hint"><a id="fdipAboutLink" href="#about" style="color:#38bdf8;text-decoration:none;">About</a></div>
   </div>
 
   <div class="card">
@@ -383,6 +384,12 @@ window.FDIP = {
   getSessions: () => sessions,
   getLeader: () => sessions[0] || null,
   getCheckpoints: () => checkpoints,
+  // Rendering helpers shared with plugins (see renderLayout above).
+  getContainerOutline: () => getContainerOutline(),
+  renderLayout: (cvs, layout, opts) => renderLayout(cvs, layout, opts),
+  fitCanvas: (cvs) => fitCanvasToCss(cvs),
+  watchCanvas: (cvs, fn) => watchCanvas(cvs, fn),
+  layoutPrefs: { showRTheo: false },   // shared view preferences (e.g. the optional R_theo ring)
   getConfig: () => ({
     R: parseFloat(document.getElementById("outerRNum").value) || 160,
     r0: parseFloat(document.getElementById("innerRNum").value) || 16,
@@ -442,7 +449,19 @@ window.FDIP = {
   closePluginModal: () => {
     document.getElementById("pluginModalBackdrop").classList.remove("open");
   },
-  theoreticalMinRadius: (N, r0) => r0 * (Math.sqrt(N / ((TAU / 2) / Math.sqrt(12))) + 0.5)
+  theoreticalMinRadius: (N, r0) => r0 * (Math.sqrt(N / ((TAU / 2) / Math.sqrt(12))) + 0.5),
+  // R_theo for a finished layout. Gen-1 interstitial units are much smaller than the primary units, so
+  // counting every unit as full-size wildly overestimates the radius; use the area-equivalent count of
+  // full-size units instead: N_eq = sum(r^2) / r_primary^2.
+  theoreticalRadiusFor: (units) => {
+    if (!units || !units.length) return 0;
+    let r0 = 0;
+    for (const u of units) r0 = Math.max(r0, u.r);
+    if (r0 <= 0) return 0;
+    let nEq = 0;
+    for (const u of units) nEq += (u.r * u.r) / (r0 * r0);
+    return FDIP.theoreticalMinRadius(nEq, r0);
+  }
 };
 
 function bindAutoScale(numId, sliderId, isInt) {
@@ -699,6 +718,170 @@ function updateLeaderPromotion() {
   if (idx > 0) { sessions.splice(idx, 1); sessions.unshift(best); }
 }
 
+// ---------------------------------------------------------------------------
+// Rendering core. One renderer draws every layout (viewports, results, replay, plugins),
+// so circles stay round everywhere and every container shape is drawn the same way.
+// ---------------------------------------------------------------------------
+
+// Size a canvas's pixel buffer to its on-screen (CSS) size, with sharp output on high-DPI screens.
+// The canvas must have a CSS size (width/height or aspect-ratio); the buffer is made to match it.
+function fitCanvasToCss(cvs) {
+  const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+  if (!cvs.style.width && !cvs.style.height && !cvs.style.aspectRatio && !cvs.className) {
+    cvs.style.width = (cvs.clientWidth || cvs.width) + "px";      // unstyled canvas: freeze its size
+    cvs.style.height = (cvs.clientHeight || cvs.height) + "px";   // so the buffer can never feed back
+  }
+  const w = Math.max(1, cvs.clientWidth || cvs.width);
+  const h = Math.max(1, cvs.clientHeight || cvs.height);
+  const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+  if (cvs.width !== pw) cvs.width = pw;
+  if (cvs.height !== ph) cvs.height = ph;
+  return { w, h, dpr };
+}
+
+// Redraw a canvas whenever its on-screen size changes. The latest `fn` registered for a canvas
+// wins (cvs._fdipRedraw), so a plugin can take over drawing of a canvas another plugin created.
+function watchCanvas(cvs, fn) {
+  cvs._fdipRedraw = fn;
+  if (cvs._fdipRO || !window.ResizeObserver) { if (!window.ResizeObserver) fn(); return; }
+  let last = "";
+  cvs._fdipRO = new ResizeObserver(() => {
+    if (!cvs.isConnected) { cvs._fdipRO.disconnect(); return; }
+    const key = cvs.clientWidth + "x" + cvs.clientHeight + "@" + (window.devicePixelRatio || 1);
+    if (key === last) return;
+    last = key;
+    try { if (cvs._fdipRedraw) cvs._fdipRedraw(); } catch (e) { console.error("Canvas redraw failed:", e); }
+  });
+  cvs._fdipRO.observe(cvs);
+}
+
+// Describes the container so plugins can draw it. Vertices are in math coordinates (y up).
+function getContainerOutline() {
+  const R = parseFloat(document.getElementById("outerRNum").value) || 160;
+  const shapeValue = document.getElementById("shapeSelect").value;
+  const verts = shapeValue === "circle" ? null : getContainerVertices(shapeValue, R);
+  const polygon = !!(verts && verts.length >= 3);
+  const extent = polygon ? verts.reduce((m, v) => Math.max(m, Math.hypot(v[0], v[1])), 0) : R;
+  return {
+    shape: polygon ? shapeValue : "circle",
+    R: R,
+    bounded: document.getElementById("enforceBoundaryCheck").checked,
+    vertices: polygon ? verts.map(v => [v[0], v[1]]) : null,
+    extent: extent,
+    area: containerArea()
+  };
+}
+
+// Draw a layout: container outline, optional reference rings, units. Returns the scale used.
+// layout: { units, outline? }   opts: see the keys read below (all optional).
+function renderLayout(cvs, layout, opts) {
+  opts = opts || {};
+  const fit = fitCanvasToCss(cvs);
+  const w = fit.w, h = fit.h;
+  const ctx = cvs.getContext("2d");
+  ctx.setTransform(fit.dpr, 0, 0, fit.dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  if (opts.background) { ctx.fillStyle = opts.background; ctx.fillRect(0, 0, w, h); }
+
+  const outline = layout.outline || getContainerOutline();
+  const units = layout.units || [];
+  const extent = Math.max(1e-6, opts.extent || outline.extent);
+  const scale = (Math.min(w, h) * (opts.fill || 0.43)) / extent;   // ONE scale for x and y: circles stay round
+  const pal = Object.assign({
+    gen0Fill: "rgba(34, 197, 94, 0.58)", gen0Stroke: "#e2e8f0",
+    gen1Fill: "rgba(168, 85, 247, 0.78)", gen1Stroke: "#e2e8f0",
+    activeFill: "rgba(245, 158, 11, 0.55)", activeStroke: "#fbbf24",
+    ghostStroke: "rgba(100, 116, 139, 0.22)"
+  }, opts.palette || {});
+
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.scale(scale, scale);
+  if (opts.underlay) opts.underlay(ctx, scale);
+
+  if (opts.showOutline !== false) {
+    ctx.save();
+    ctx.strokeStyle = outline.bounded ? "#38bdf8" : "#38bdf866";
+    if (!outline.bounded) ctx.setLineDash([5 / scale, 5 / scale]);
+    ctx.lineWidth = 2 / scale;
+    ctx.beginPath();
+    if (outline.vertices) {
+      const v = outline.vertices;
+      ctx.moveTo(v[0][0], -v[0][1]);
+      for (let i = 1; i < v.length; i++) ctx.lineTo(v[i][0], -v[i][1]);
+      ctx.closePath();
+    } else {
+      ctx.arc(0, 0, outline.R, 0, TAU);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (opts.afterOutline) opts.afterOutline(ctx, scale);
+
+  const rings = opts.rings || {};
+  if (rings.rTheo > 0) {
+    ctx.save(); ctx.setLineDash([6 / scale, 4 / scale]);
+    ctx.strokeStyle = rings.rTheoColor || "#f59e0b"; ctx.lineWidth = 1.5 / scale;
+    ctx.beginPath(); ctx.arc(0, 0, rings.rTheo, 0, TAU); ctx.stroke(); ctx.restore();
+  }
+  if (rings.rEff > 0) {
+    ctx.strokeStyle = rings.rEffColor || "#22c55e"; ctx.lineWidth = (rings.rEffWidth || 2) / scale;
+    ctx.beginPath(); ctx.arc(0, 0, rings.rEff, 0, TAU); ctx.stroke();
+  }
+
+  const count = opts.visibleCount == null ? units.length : opts.visibleCount;
+  const minR = (opts.minRadiusPx || 0) / scale;
+  const strokePx = (opts.unitStrokePx || 0.8) / scale;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    const placed = i < count, active = i === opts.activeIndex;
+    if (!placed && opts.showGhosts === false) continue;
+    ctx.beginPath(); ctx.arc(u.x, -u.y, Math.max(u.r, minR), 0, TAU);
+    if (active) {
+      ctx.fillStyle = pal.activeFill; ctx.fill();
+      ctx.strokeStyle = pal.activeStroke; ctx.lineWidth = 2.4 / scale; ctx.stroke();
+      if (opts.guideLine) {
+        ctx.save(); ctx.setLineDash([3 / scale, 3 / scale]);
+        ctx.strokeStyle = pal.activeStroke; ctx.lineWidth = 1 / scale;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(u.x, -u.y); ctx.stroke(); ctx.restore();
+      }
+    } else if (placed) {
+      const g0 = (u.gen || 0) === 0;
+      ctx.fillStyle = g0 ? pal.gen0Fill : pal.gen1Fill; ctx.fill();
+      ctx.strokeStyle = g0 ? pal.gen0Stroke : pal.gen1Stroke; ctx.lineWidth = strokePx; ctx.stroke();
+    } else {
+      ctx.strokeStyle = pal.ghostStroke; ctx.lineWidth = 0.8 / scale; ctx.stroke();
+    }
+  }
+  if (opts.overlay) opts.overlay(ctx, scale);
+  ctx.restore();
+  return { scale: scale, w: w, h: h, cx: w / 2, cy: h / 2 };
+}
+
+// --- Viewport cards (the main grid) ---------------------------------------
+function layoutViewportCanvas(cvs) {
+  // Square when there is room, never taller than ~60 % of the window, never shorter than 240 px.
+  const cardW = cvs.parentElement ? cvs.parentElement.clientWidth : 340;
+  const h = Math.round(Math.max(240, Math.min(cardW, window.innerHeight * 0.6)));
+  if (cvs.style.height !== h + "px") cvs.style.height = h + "px";
+}
+
+let viewportResizeObserver = null;
+function refreshViewportCanvases(grid, force) {
+  grid.querySelectorAll("canvas.attempt-canvas").forEach(cvs => {
+    layoutViewportCanvas(cvs);
+    const key = cvs.clientWidth + "x" + cvs.clientHeight;
+    if (!force && cvs._lastCss === key) return;      // unchanged: nothing to redraw (also prevents resize loops)
+    cvs._lastCss = key;
+    drawSingleViewport(cvs, cvs._sess);
+  });
+}
+function watchViewportGrid(grid) {
+  if (viewportResizeObserver || !window.ResizeObserver) return;
+  viewportResizeObserver = new ResizeObserver(() => refreshViewportCanvases(grid, false));
+  viewportResizeObserver.observe(grid);
+}
+
 function rebuildViewportDOM() {
   const grid = document.getElementById("viewportGrid");
   const maxViews = Math.max(1, parseInt(document.getElementById("viewportCountNum").value) || 1);
@@ -713,62 +896,43 @@ function rebuildViewportDOM() {
     header.className = "attempt-header";
     header.innerHTML = `<span><b>Attempt #${sess.id}</b> (off=${sess.offset.toFixed(2)}) &bull; \u03b7=${(sess.eta * 100).toFixed(2)}%</span><span class="attempt-badge ${badgeClass}">${badgeText}</span>`;
     const cvs = document.createElement("canvas");
-    cvs.className = "attempt-canvas"; cvs.width = 340; cvs.height = 240;
+    cvs.className = "attempt-canvas"; cvs._sess = sess;
     cvs.addEventListener("click", (e) => {
-      if (!document.getElementById("drawToggle").checked) return;
-      const rect = cvs.getBoundingClientRect();
-      const R = parseFloat(document.getElementById("outerRNum").value) || 160;
-      const scale = (Math.min(cvs.width, cvs.height) * 0.42) / R;
-      customPolygon.push([((e.clientX - rect.left) - cvs.width / 2) / scale, (cvs.height / 2 - (e.clientY - rect.top)) / scale]);
+      if (!document.getElementById("drawToggle").checked || !cvs._viewScale) return;
+      const rect = cvs.getBoundingClientRect();           // CSS pixels == drawing units after the DPR transform
+      customPolygon.push([((e.clientX - rect.left) - rect.width / 2) / cvs._viewScale, (rect.height / 2 - (e.clientY - rect.top)) / cvs._viewScale]);
       document.getElementById("shapeSelect").value = "custom";
       renderAllViewports();
     });
     card.appendChild(header); card.appendChild(cvs); grid.appendChild(card);
-    drawSingleViewport(cvs, sess);
   });
+  // Cards only get their final width once ALL of them are in the grid, so size and draw in a second pass.
+  refreshViewportCanvases(grid, true);
+  watchViewportGrid(grid);
 }
 
 function drawSingleViewport(cvs, sess) {
-  const ctx = cvs.getContext("2d");
-  const w = cvs.width, h = cvs.height, cx = w / 2, cy = h / 2;
-  ctx.clearRect(0, 0, w, h);
-  const R = parseFloat(document.getElementById("outerRNum").value) || 160;
-  const maxExtent = Math.max(R, sess ? sess.rEff : 0, 80);
-  const viewScale = (Math.min(w, h) * 0.43) / maxExtent;
-  ctx.save(); ctx.translate(cx, cy); ctx.scale(viewScale, viewScale);
-  if (bgImage) {
-    ctx.save(); ctx.globalAlpha = parseFloat(document.getElementById("bgOpacity").value);
-    const scale = Math.min((R * 2) / bgImage.width, (R * 2) / bgImage.height);
-    ctx.drawImage(bgImage, -(bgImage.width * scale) / 2, -(bgImage.height * scale) / 2, bgImage.width * scale, bgImage.height * scale);
-    ctx.restore();
-  }
-  const shape = document.getElementById("shapeSelect").value;
-  const bounded = document.getElementById("enforceBoundaryCheck").checked;
-  ctx.save(); ctx.strokeStyle = bounded ? "#38bdf8" : "#38bdf866";
-  if (!bounded) ctx.setLineDash([5 / viewScale, 5 / viewScale]);
-  ctx.lineWidth = 2 / viewScale; ctx.beginPath();
-  if (shape === "circle") ctx.arc(0, 0, R, 0, TAU);
-  else {
-    const verts = getContainerVertices(shape, R);
-    if (verts && verts.length > 0) {
-      ctx.moveTo(verts[0][0], -verts[0][1]);
-      for (let i = 1; i < verts.length; i++) ctx.lineTo(verts[i][0], -verts[i][1]);
-      if (verts.length >= 3) ctx.closePath();
+  const outline = getContainerOutline();
+  const R = outline.R;
+  const shapeValue = document.getElementById("shapeSelect").value;
+  const res = renderLayout(cvs, { units: sess && sess.units ? sess.units : [], outline: outline }, {
+    // Never zoom below the nominal container size R: otherwise the view would jump while a custom polygon is being clicked out.
+    extent: Math.max(outline.R, outline.extent, sess ? sess.rEff : 0, 80),
+    showOutline: !(shapeValue === "custom" && customPolygon.length < 3),   // while still clicking out a polygon, show only the dots
+    underlay: (ctx) => {
+      if (!bgImage) return;
+      ctx.save(); ctx.globalAlpha = parseFloat(document.getElementById("bgOpacity").value);
+      const scale = Math.min((R * 2) / bgImage.width, (R * 2) / bgImage.height);
+      ctx.drawImage(bgImage, -(bgImage.width * scale) / 2, -(bgImage.height * scale) / 2, bgImage.width * scale, bgImage.height * scale);
+      ctx.restore();
+    },
+    afterOutline: (ctx, scale) => {
+      if (customPolygon.length === 0) return;
+      ctx.fillStyle = "#f59e0b";
+      for (const pt of customPolygon) { ctx.beginPath(); ctx.arc(pt[0], -pt[1], 3.5 / scale, 0, TAU); ctx.fill(); }
     }
-  }
-  ctx.stroke(); ctx.restore();
-  if (customPolygon.length > 0) {
-    ctx.fillStyle = "#f59e0b";
-    for (const pt of customPolygon) { ctx.beginPath(); ctx.arc(pt[0], -pt[1], 3.5 / viewScale, 0, TAU); ctx.fill(); }
-  }
-  if (sess && sess.units) {
-    for (const u of sess.units) {
-      ctx.beginPath(); ctx.arc(u.x, -u.y, u.r, 0, TAU);
-      ctx.fillStyle = u.gen === 0 ? "rgba(34, 197, 94, 0.58)" : "rgba(168, 85, 247, 0.78)";
-      ctx.fill(); ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 0.8 / viewScale; ctx.stroke();
-    }
-  }
-  ctx.restore();
+  });
+  cvs._viewScale = res.scale;
 }
 
 function renderAllViewports() { rebuildViewportDOM(); }
@@ -972,6 +1136,105 @@ fetchAndLoadPlugins();
 """
 
 
+# --- About dialog (license notice, source link, credits) --------------------------------------
+# Shown from a small link in every FDIP web page. Deployers who run a modified version for others
+# should point FDIP_SOURCE_URL at the repository that contains *their* modified source.
+SOURCE_URL = os.environ.get("FDIP_SOURCE_URL", "https://github.com/Zeflrur/FDIP-Engine")
+
+ABOUT_JS = r"""
+(function () {
+  const cfg = window.FDIP_ABOUT || {};
+  function add(parent, tag, css, text) {
+    const e = document.createElement(tag);
+    if (css) e.style.cssText = css;
+    if (text != null) e.textContent = text;
+    parent.appendChild(e);
+    return e;
+  }
+  function addLink(parent, label, href) {
+    const a = add(parent, "a", "color:#38bdf8;", label);
+    a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
+    return a;
+  }
+  function versionInfo() {
+    const build = (document.title.match(/\((V1\.\d+)\)/) || [])[1];
+    const lines = [cfg.app + " v" + cfg.version + (build ? " (build " + build + ")" : ""),
+                   "License: AGPL-3.0-or-later", "Source: " + cfg.source,
+                   "Browser: " + navigator.userAgent, "Screen: " + screen.width + "x" + screen.height + " @" + (window.devicePixelRatio || 1) + "x"];
+    if (typeof loadedPluginNames !== "undefined" && loadedPluginNames.size !== undefined)
+      lines.push("Plugins (" + loadedPluginNames.size + "): " + Array.from(loadedPluginNames).sort().join(", "));
+    return lines.join("\n");
+  }
+  function close() {
+    const m = document.getElementById("fdipAboutModal");
+    if (m) m.remove();
+    document.removeEventListener("keydown", onKey, true);
+  }
+  function onKey(e) { if (e.key === "Escape") { e.stopPropagation(); close(); } }
+  function open() {
+    close();
+    const build = (document.title.match(/\((V1\.\d+)\)/) || [])[1];
+    const wrap = add(document.body, "div", "position:fixed;inset:0;background:rgba(2,6,23,0.82);display:flex;align-items:center;justify-content:center;z-index:100000;padding:16px;");
+    wrap.id = "fdipAboutModal";
+    wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
+    const card = add(wrap, "div", "background:#1e293b;border:1px solid #475569;border-radius:10px;max-width:580px;width:100%;max-height:92vh;overflow:auto;padding:18px;color:#f8fafc;font:13px/1.5 system-ui,sans-serif;display:flex;flex-direction:column;gap:12px;");
+    const head = add(card, "div", "display:flex;justify-content:space-between;align-items:flex-start;gap:10px;");
+    const titles = add(head, "div");
+    add(titles, "div", "font-size:17px;font-weight:700;color:#38bdf8;", "About FDIP Engine");
+    add(titles, "div", "color:#94a3b8;", cfg.app + " \u00b7 version " + cfg.version + (build ? " \u00b7 build " + build : ""));
+    const x = add(head, "button", "", "Close"); x.onclick = close;
+    add(card, "div", "color:#cbd5e1;", "A zero-dependency, plugin-based engine for formula-driven layouts and packing (\u03c4 = 2\u03c0).");
+
+    const lic = add(card, "div", "background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;");
+    add(lic, "div", "font-size:11px;text-transform:uppercase;color:#94a3b8;", "License");
+    add(lic, "div", "", "Copyright \u00a9 2026 Zeflrur. Free software under the GNU Affero General Public License, version 3 or (at your option) any later version.");
+    add(lic, "div", "color:#fde68a;", "This program comes with ABSOLUTELY NO WARRANTY. You may redistribute and modify it under the terms of that license. If you run a modified version for other people over a network, the license requires you to offer them the corresponding source code.");
+    const links = add(lic, "div", "display:flex;gap:14px;flex-wrap:wrap;");
+    addLink(links, "Source code", cfg.source);
+    addLink(links, "Report an issue", cfg.source.replace(/\/+$/, "") + "/issues");
+    addLink(links, "License text", "https://www.gnu.org/licenses/agpl-3.0.html");
+
+    const cr = add(card, "div", "background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:4px;");
+    add(cr, "div", "font-size:11px;text-transform:uppercase;color:#94a3b8;", "Credits");
+    add(cr, "div", "", "Author & maintainer: Zeflrur");
+    add(cr, "div", "", "Development assistance: Gemini (Google AI), session ref. FDIP-SANDBOX-PIPELINE-TAU; Claude (Anthropic)");
+    add(cr, "div", "", "Roadmap and feature brainstorming: Claude (Anthropic)");
+    add(cr, "div", "color:#94a3b8;font-size:12px;", "The AI systems were used as development tools. They are credited here for transparency and are not authors, owners or licensors of this project.");
+
+    const row = add(card, "div", "display:flex;gap:8px;align-items:center;flex-wrap:wrap;");
+    const copy = add(row, "button", "", "Copy version info");
+    copy.onclick = () => {
+      const text = versionInfo();
+      const done = () => { copy.textContent = "Copied!"; setTimeout(() => { copy.textContent = "Copy version info"; }, 1800); };
+      const fallback = () => {
+        const t = add(document.body, "textarea", "position:fixed;opacity:0;", text);
+        t.select(); try { document.execCommand("copy"); done(); } catch (err) { copy.textContent = "Copy not available"; }
+        t.remove();
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+      else fallback();
+    };
+    add(row, "span", "color:#94a3b8;font-size:12px;", "Versions, browser and plugin list only. Nothing is sent anywhere.");
+    document.addEventListener("keydown", onKey, true);
+  }
+  const link = document.getElementById("fdipAboutLink");
+  if (link) {
+    link.textContent = "v" + cfg.version + " \u00b7 AGPL-3.0+ \u00b7 About";
+    link.href = "#about";
+    link.title = "License, source code and credits";
+    link.onclick = (e) => { e.preventDefault(); open(); };
+  }
+  window.fdipShowAbout = open;
+})();
+"""
+
+
+def inject_about(page, app_name):
+    cfg = json.dumps({"app": app_name, "version": VERSION, "source": SOURCE_URL}).replace("</", "<\\/")
+    block = "<script>window.FDIP_ABOUT = " + cfg + ";</script>\n<script>" + ABOUT_JS + "</script>\n"
+    return page.replace("</body>", block + "</body>", 1)
+
+
 class ModularHandler(http.server.BaseHTTPRequestHandler):
     def _send_bytes(self, status, body, ctype):
         self.send_response(status)
@@ -1031,6 +1294,7 @@ class ModularHandler(http.server.BaseHTTPRequestHandler):
                           "background:#78350f;color:#fde68a;padding:2px 12px;font:700 11px system-ui;border-radius:0 0 6px 6px;';"
                           "document.body.appendChild(b);});</script>")
                 page = page.replace("</head>", banner + "</head>", 1)
+            page = inject_about(page, "FDIP Modular Host")
             return self._send_bytes(200, page.encode("utf-8"), "text/html; charset=utf-8")
 
         self._send_json({"ok": False, "error": "Not found"}, 404)
