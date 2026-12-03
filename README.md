@@ -47,9 +47,9 @@ The roadmap and frozen design contracts are public: see [ROADMAP.md](ROADMAP.md)
 |---|---|
 | ![Results and analysis for a circular container](docs/images/results-circle.png) | ![Results and analysis for a hexagonal container](docs/images/results-hexagon.png) |
 
-![Slow-motion replay placing units one by one inside a hexagon]<p align="center">
-  <img src="docs/images/replay.gif" alt="Slow-motion replay placing units one by one inside a hexagon">
-</p>
+![Slow-motion replay placing units one by one inside a hexagon](<p align="center">
+  <img src="docs/images/replay.gif">
+</p>)
 
 
 | Control Center | Plugin Sandbox |
