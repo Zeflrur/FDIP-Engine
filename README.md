@@ -1,8 +1,9 @@
 # PlayCED - An FDIP Engine
 
-**A zero-dependency, offline-first N-dimensional spatial packing, geometric optimization, and visual math-building engine powered by τ = 2π.**
+**A zero-dependency, offline-first N-dimensional spatial packing, geometric optimization, and visual math-building engine.**
 
 **Runs on:** Linux / SteamOS · Windows · macOS · Mobile Browsers · Multi-Node GPU & Quantum Bridges (`fdip-bridge@1`)
+
 
 
 Pick a growth formula `r(n)`, `θ(n)`, sweep an offset across many viewports at once, and watch the layouts compete on packing efficiency (η) against the 90.69 % ideal. Everything runs from the Python 3 standard library plus an HTML5 canvas in your browser: no pip, no npm, no build step. It is designed to run on a Steam Deck / SteamOS as well as ordinary desktops.
