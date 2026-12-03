@@ -2,13 +2,15 @@
 
 **A zero-dependency, offline-first N-dimensional spatial packing, geometric optimization, and visual math-building engine.**
 
-**Runs on:** Linux / SteamOS · Windows · macOS · Mobile Browsers · Multi-Node GPU & Quantum Bridges (`fdip-bridge@1`)
+**Runs on:** Linux / SteamOS · Windows · macOS (Python 3.8+ and a modern browser)
+
+PlayCED launches straight into its flagship default preset, **2D circle packing**. Underneath it, a shape-blind kernel is being built in the open (see [Where it is going](#where-it-is-going)) so the same engine can pack in any dimension, nest real-world parts, build new geometries from visual blocks and scale out to other machines. Those parts are **planned, not yet available**; the sections below separate what works today from what is coming.
 
 
 
 Pick a growth formula `r(n)`, `θ(n)`, sweep an offset across many viewports at once, and watch the layouts compete on packing efficiency (η) against the 90.69 % ideal. Everything runs from the Python 3 standard library plus an HTML5 canvas in your browser: no pip, no npm, no build step. It is designed to run on a Steam Deck / SteamOS as well as ordinary desktops.
 
-> **Status: pre-release (v0.1).** It works and is being actively developed, but some behaviour is still being corrected. See [Known issues](#known-issues) and [ROADMAP.md](ROADMAP.md). Feedback and issues are welcome.
+> **Status: pre-release (v0.3.1).** It works and is being actively developed, but some behaviour is still being corrected. See [Known issues](#known-issues) and [ROADMAP.md](ROADMAP.md). Feedback and issues are welcome.
 
 **Author & Maintainer:** Zeflrur
 **License:** GNU AGPL v3.0 or later, see [LICENSE](LICENSE); project names and Verified badges are governed by TRADEMARK.md.
@@ -16,13 +18,26 @@ Pick a growth formula `r(n)`, `θ(n)`, sweep an offset across many viewports at 
 ## Features
 
 - **Multi-viewport sweeps:** sequential or concurrent, with live leader promotion (green border) and overtake tracking (red border).
-- **Formula engine:** editable `r(n)` / `θ(n)` expressions with presets; top-anchored tangent snapping or raw formula coordinates; bounded or unbounded mode; PNG/JPG silhouette tracing; Gen-1 interstitial step-down placement; hardware throttling presets.
+- **Formula engine:** editable `r(n)` / `θ(n)` expressions with presets and built-in constants (`PI`, `TAU` = 2π, `PHI`); top-anchored tangent snapping or raw formula coordinates; bounded or unbounded mode; PNG/JPG silhouette tracing; Gen-1 interstitial step-down placement; hardware throttling presets.
 - **Results & analysis:** enlarged winner geometry, efficiency vs. ideal/median chart, slow-motion formula replay, blueprint storage/export and a head-to-head series benchmark.
 - **Signed tolerance & clumping:** overlap / tangent / clearance control plus an inward compaction pass.
 - **Plugin system:** drop a `.js` file in `./plugins/` (or hot-reload it) to add toolbars, formulas and analyses without touching the core.
 - **Lite Sandbox:** a test bench that validates a plugin against synthetic data before you promote it.
 - **Bundler:** bakes plugins into a single-file standalone build.
 - **Control Center launcher:** one window to start the host, sandbox, safe mode, the bundler and a headless sweep, with no terminal needed.
+
+## Where it is going
+
+The roadmap and frozen design contracts are public: see [ROADMAP.md](ROADMAP.md) and `docs/KERNEL_CONTRACTS.md`. **None of the following is implemented yet** (the current release is v0.3.1); it is design-approved work, in this order:
+
+- **N-dimensional kernel (v0.4.0):** any dimension from 1 to 32 through pluggable geometries and containers (including keep-out holes), with Fill and Fit solver modes. 2D circle packing stays the instant-launch default.
+- **Showcase presets:** laser scrap nesting, anisotropic turbine-wake arrays, 3D sintering slices, 4D space-time corridors and N-dimensional codebooks.
+- **Reproducible results:** a hashed, verifiable Blueprint with an event log.
+- **Safer plugins and builds:** an isolated plugin runtime, signed reproducible builds and a verified plugin hub.
+- **Visual block builder and math atlas:** snap rules together to define new geometries and algebras (split-complex numbers, Cayley-Dickson algebras, fibre bundles, fractional dimensions).
+- **Classroom lessons:** offline lesson files with automatic checking, kept separate from the community exchange.
+- **Scale-out:** a bridge protocol (`fdip-bridge@1`) for native-language servers and quantum or annealer back ends, a multi-machine scheduler, and a thin-client viewer for Steam Deck and phones.
+- **Community exchange:** signed static indexes for sharing discoveries, with safe view-only import.
 
 ## Screenshots
 
@@ -74,6 +89,7 @@ python3 install_launcher.py     # create a desktop / app-menu shortcut (Linux/St
 | `tests/` | `python3 -m unittest discover -s tests -t "." -v` |
 | `tools/` | Developer tools (regenerate the README images) |
 | `docs/images/` | README screenshots and the replay animation |
+| `ROADMAP.md`, `docs/KERNEL_CONTRACTS.md` | Plan of record and the frozen design contracts for the upcoming kernel |
 
 ## Writing a plugin
 
@@ -113,7 +129,7 @@ Paste your plugin into the Sandbox to validate it, then use **Push to FDIP Host*
 ## Security notes
 
 - The servers listen on `127.0.0.1` only and reject requests whose `Host` or `Origin` isn't local, so other websites open in your browser cannot install plugins or start processes.
-- **Plugins are JavaScript that runs inside the app page with full access to it.** The sandbox is a *validation bench*, not a security boundary. Only install plugins you trust or have read.
+- **Plugins are JavaScript that runs inside the app page with full access to it.** The sandbox is a *validation bench*, not a security boundary. Only install plugins you trust or have read. An isolated plugin runtime is planned (see the roadmap).
 - See [SECURITY.md](SECURITY.md) for how to report problems.
 
 ## About dialog and source code
@@ -137,6 +153,8 @@ FDIP Engine is free software under the **GNU Affero General Public License v3.0 
 Plugins: how the AGPL applies to separately written plugins that are loaded into the app is a question this project is still settling; see the plugin policy item in [ROADMAP.md](ROADMAP.md). Until then, plugins listed by this project must be released under an open-source license compatible with the AGPL.
 
 Versions released before 0.2.2 (0.1.0 - 0.2.1) were published under the MIT License; copies obtained under that license remain available under it. Version 0.2.2 and later are AGPL-3.0-or-later.
+
+**Names and badges.** *PlayCED* and *FDIP Engine* are project marks, and the "Verified" badges are reserved to official builds and the official plugin catalog. The AGPL covers the code, not the names. Descriptive attribution is welcome: a fork may call itself "*Your Name* — based on FDIP Engine", and a plugin may say "for PlayCED" or "FDIP-compatible". The full policy will live in TRADEMARK.md (not written yet); this is a summary, not legal advice.
 
 ## Acknowledgments & authorship
 

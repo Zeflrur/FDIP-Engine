@@ -10,7 +10,7 @@ Maintainer: Zeflrur. Code: AGPL-3.0-or-later (maintainer keeps `LICENSE`; releas
 ## Status
 - **Code:** unchanged at 0.3.1. Done: 1.1 round canvases, 1.2 container outlines (0.3.0); 1.5 README images + replay GIF, 1.6 About dialog (0.3.1). Open: 1.3 replay from solved coordinates; **1.4 UI cleanup (NOT done)** (the earlier session request said "1.4 and 1.5"; the work delivered was 1.5 and 1.6).
 - **Design (2026-12-01, four sessions, all approved):** N-dimensional kernel contracts, pipeline, solver driver, constraint energy, Blueprint/EffectiveFit/EventLog, scale-out interfaces (BatchExecutor, PackBuffer, compileQUBO), capability-isolated plugin runtime. Written up in `docs/KERNEL_CONTRACTS.md`; merged into `ROADMAP.md` as Phases K1-K6.
-- **Approved deltas (integrated 2026-12-01):** D1 brand and build provenance (K4.5; contracts section 10.11) and D2 polyglot server and quantum bridge (K1.9 spec, Phase K6; contracts section 9.4).
+- **Approved deltas (integrated 2026-12-01):** D1 brand and build provenance (K4.5; contracts section 10.11) and D2 polyglot server and quantum bridge (K1.9 spec, Phase K6; contracts section 9.4). **Approved 2026-12-03:** `Primitive.tag`, Phases K7 (block builder, atlas, axiom sweep, lessons), K8 (scheduler, streaming), K9 (community exchange), K10 candidates and the v1.0.0 release gate (contracts sections 14 to 18; roadmap triage is a proposal awaiting your edits).
 - Plugins: core_ui_layout 1.0.6, hot_reload 1.0.0, step2a/2b/2c 1.1.0, step3 1.0.1, tolerance_and_clumping 1.1.1, ui_drawer_toggle 1.0.4, version_history (no meta). Sandbox upgrades: 8.
 
 ## Architecture
@@ -19,7 +19,7 @@ Stdlib Python servers (127.0.0.1 only; reject foreign Host/Origin) serve single-
 ## NEXT: v0.4.0 - shape-blind microkernel (feature pause)
 Implement **K1.1 `runPipeline`**, **K1.2 N-D geometry/container/projector contract**, **K1.3 `registerSolverMode`**, **K1.6 `BatchExecutor` (InlineExecutor only)** and **K1.7 `PackBuffer`** in `fdip_host.py`, plus the spec-only K1.8 JSON Schema export and K1.9 bridge conformance vectors, then K1.4-K1.5. Spec: `docs/KERNEL_CONTRACTS.md` (exact shapes) and ROADMAP.md Tier K (scope).
 
-**Version map:** K1 = v0.4.0; K2 + K4.5 stage 1 (unsigned build identity) = v0.4.5; K3 = v0.5.0; K5 = v0.5.5; K4 + K4.5 stage 2 (signing) = v0.6.0; K6 = v0.7.0.
+**Version map:** K1 = v0.4.0; K2 + K4.5 stage 1 (unsigned build identity) = v0.4.5; K3 = v0.5.0; K5 = v0.5.5; K4 + K4.5 stage 2 (signing) = v0.6.0; K6 = v0.7.0; K7 = v0.8.0; K8 + K9 = v0.9.0; release gate = v1.0.0 (K10 after 1.0).
 
 ### Record these 0.3.1 facts BEFORE writing any K1 code
 Tick each box and paste the answer into `docs/KERNEL_CONTRACTS.md` section 13 (or a `tests/fixtures/golden_0_3_1.json`). The design sessions could not verify them from the uploaded files.
@@ -29,6 +29,18 @@ Tick each box and paste the answer into `docs/KERNEL_CONTRACTS.md` section 13 (o
 - [ ] **4. Overlap epsilon and comparison form.** In `overlapsExisting` and `containsCircle`: squared distance or not, which epsilon, strict or non-strict. Also the exact tangent computation in `snapToTangent`. This is the main risk to the golden check: a 1-ulp difference could flip a tangent-snapped unit and change the leader.
 - [ ] **5. Efficiency comparison.** Whether efficiency is compared raw or rounded (`computeSessionEfficiency`, leader selection).
 - [ ] **6. Formula storage and seed positions.** How `registerFormula` stores a formula (function, string or pair), which function owns the seed origin (`findTopSeed`), and whether Gen-1 fillers have any formula position at all.
+
+### Also needed before later phases (not blockers for v0.4.0)
+- [ ] **7. Formula constants.** Which constants the 0.3.1 formula engine defines (`PI`, `TAU`, `PHI`?) and their exact values. They must match the `fdip-expr@1` and block-IR constants (contracts section 14.3).
+- [ ] **8. Headless sweep runtime.** How the launcher's headless sweep runs the host JavaScript today (Node, a headless browser, or something else). K8.2 depends on it.
+- [ ] **9. Doc invariants.** What `tests/` (`TestDocs`) asserts about `README.md` and other docs, so README edits do not break CI. Run the tests after applying the new README.
+- [ ] **10. Repo facts.** The repository URL (`Zeflrur/PlayCED`) for `FDIP_SOURCE_URL`, the README clone line and `MANIFEST.build.source`; whether `SECURITY.md`, `CHANGELOG.md` and `IDEAS.md` exist as the docs assume.
+
+### Decisions still needed from you
+- Approve or edit the v1.0.0 triage (Required / Beta-allowed / After 1.0) in the roadmap.
+- LAN classroom sync and remote streaming listen beyond `127.0.0.1`, an exception to the loopback-only rule: decide whether to allow it at all (contracts sections 15.2 and 16.4).
+- From 1.0, include `LICENSE` and `TRADEMARK.md` in the signed `MANIFEST` (proposed change to the D1 decision).
+- Write `TRADEMARK.md` (ROADMAP L.3), ideally with a lawyer, and confirm L.1 and L.2.
 
 ### Golden record (capture from 0.3.1, before refactoring)
 - Default sweep: circle, R=160, r0=16, N=40, defaults: leader **Attempt #2**, eta **69.53%**.

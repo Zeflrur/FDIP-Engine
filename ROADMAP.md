@@ -60,6 +60,7 @@ Everything later (Solve Mode, non-circle units, README screenshots) is drawn by 
 8. Never trust a remote number the host can recompute.
 9. Provenance is derived by the host from signed hashes. Badges, build names and trust labels are never claimed by plugins or blueprints.
 10. Native, remote and quantum back ends are untrusted: the host revalidates every returned result in f64 and recomputes every number it can.
+11. Imported documents (blocks, lessons, posts, bundles) are data: schema-validated, size-capped, hash-checked and never auto-executed.
 
 ### Phase K1 - The shape-blind, N-dimensional microkernel (v0.4.0)
 Strip circle math, fixed-N loops and DOM assumptions out of `fdip_host.py` (today concentrated in `stepSweep`, `snapToTangent`, `overlapsExisting`, `containsCircle`, `applyInterstitialStepDown`, `findTopSeed`, `computeEnclosingRadius`, `computeSessionEfficiency`, `createAttemptSession`, `updateLeaderPromotion`, `evalCustomFormula`) so the core is a pure state runner that works in any dimension 1..32 while the default stays 2D.
@@ -176,6 +177,63 @@ Lets high-performance servers and quantum hardware run plugins in their native l
 - **Trust.** Endpoints are native code outside any sandbox, so this is the highest-privilege feature. No OS sandbox is promised; containers or `bwrap` are documented as the user's choice.
 - *Acceptance:* reference endpoints pass conformance; the host rejects an endpoint that returns inflated metrics, overlapping units, `NaN`, an oversized frame or a wrong protocol version; QUBO energies are always host-recomputed; a non-deterministic run blocks recompute-verify.
 
+### Phase K7 - Visual block builder, math atlas, axiom sweep and classroom (v0.8.0)
+A visual builder for geometry, solver and projector rules that compiles an auditable JSON IR (`fdip.blocks`) into ordinary isolated plugins. Blocks are a small pure language with no I/O ops, so strangers can share IR instead of JavaScript. It depends on K1, K2 and K4 because it compiles to them. Contracts: `docs/KERNEL_CONTRACTS.md` sections 14 and 15. **Spike K7-S0** measures a 400 to 500 node SVG graph on the Steam Deck browser before the editor is built.
+
+| # | Item | Size | Deliverable and guarantee |
+|---|---|---|---|
+| K7.1 | **`fdip.blocks` IR: schema, validator, hashing** | M | SSA node list, typed ports, content-addressed macros (a cycle is unrepresentable, so recursion is impossible), `portability` tier derived from the ops used, canonical form and hash, structural caps, read-only text view. Reserves a dimension annotation on `num` for K10.4 |
+| K7.2 | **Op table, type checker, cost model** | M | One table `{name, in, out, tier, js, deriv, cost, domain}` drives the palette, checker, compiler, AD and docs. Op tiers Exact / Portable / Native; no `while` (literal-bounded `iter` and `fold` only); domain-guard blocks; `PI`, `TAU` and `PHI` as exact literals; `algebra.mul` over structure-constants tables |
+| K7.3 | **Compiler and forward-mode AD** | L | Host-side deterministic template emitter (macro calls become functions, specialized to `dim` and static params). Emits the batch forms isolated plugins need and derives `clearanceGradient`, `containerGradient` and `pairGradient`. Output passes the K4.2 gate by construction; the compiler version is part of `hashes.engine` |
+| K7.4 | **Tap-first SVG editor** | L | An `official` plugin in `openPluginModal`: vanilla SVG regenerated from the IR, automatic layout, tap-to-wire, "Make block" with inferred typed ports, macro drill-down with a breadcrumb, undo snapshots. No external library |
+| K7.5 | **Live probes** | S-M | The kernel's registration probes (symmetry, finiteness, gradient check, bounds soundness, scale law) re-run while you edit, with a light per root |
+| K7.6 | **Auto-projector** | M | Generates a `ViewProjector` from `section` and `shadow` roots with a slider per hidden axis above 3D. Parity and branch-cut views use the approved optional `Primitive.tag` |
+| K7.7 | **Math and real-world atlas (`fdip.atlas@1`)** | M | Data-only presets (IR, sliders and an analogy note with citations) for split-complex `j*j = +1`, Cayley-Dickson algebras, nested fibre bundles, fractional (Hausdorff-style) dimension, multifractals and branch-cut parity. Each has a golden check against a hand-written reference rule |
+| K7.8 | **Axiom-sweep solver mode** | M-L | A `SolverMode` that sweeps structure-constants entries or metric signatures; each sweep point is one `AttemptSpec`, so it rides `BatchExecutor` and stays reproducible. Invariant probes report which classical laws break (commutativity, associativity, triangle inequality, parity), plus heuristic structure estimates |
+| K7.9 | **Lesson builder and player (`fdip.lesson@1`)** | L | Offline authoring and course-player plugin, **separate from the community forum**. Teachers record milestones (Blueprint, blocks, locked or guided projector controls, markdown) into portable `.playced-lesson.json` bundles. Auto-grading uses `Blueprint.verify` and host-recomputed metrics. Absorbs the authoring side of 3.14 |
+
+**K7 contract details**
+- **Safety principle.** The op set has no I/O, so IR from anyone is data. It is validated, compiled locally and run in the isolated runner. Recompute-verify of an IR-only recipe may run without the `js-legacy` confirmation.
+- **Static guards.** Cycles, size bombs, unknown ops, non-finite literals and unbounded loops are rejected before any execution. No reassociation or algebraic rewriting. Constant folding is limited to Exact ops. `sqrt`, `div` and `log` need domain guards. Output ports are finiteness-checked at run time.
+- **Atlas rules.** Presets are data only. Real-world analogies are labelled as analogies, with a caveat, and any numeric claim needs a cited source (the 3.13 rule).
+- **Sweep rules.** Probe samples come from the seeded stream for `(seed, pointIndex)`; `lawTolerance` is relative to operand scale so float noise is not reported as a broken law; structure results are "candidates", never claimed as quasicrystals.
+- **Lesson rules.** A lesson is data: no network fetch, no upload, restricted markdown rendered as text, no SVG assets. A signature reads "signed by key `<fingerprint>`", never "Verified". Grading order: fold-verify always; recompute only for IR-only recipes and official hash-matched plugins; metrics recomputed from submitted units.
+- **Classroom versus forum.** Different document kinds, importers and trust roots. The forum never grades; the classroom never uses the network. LAN classroom sync would listen beyond loopback, so it is an exception to the 127.0.0.1-only rule and **needs your decision** before any design.
+- *Acceptance:* the K5 wake geometry rebuilt from blocks gives the same `resultHash` as the hand-written plugin; a hostile-IR corpus is rejected statically; the same IR gives the same bytes and `codeHash` across runs (and across engines for exact and portable IR); AD passes the gradient check on every atlas entry; all atlas golden checks pass; a tampered Blueprint fails lesson fold-verify and forged metrics are ignored; the editor handles 400 nodes within a frame-time budget measured on the Steam Deck (the number is recorded, not assumed).
+
+### Phase K8 - Distributed scheduler and thin-client display (v0.9.0)
+Contracts: `docs/KERNEL_CONTRACTS.md` section 16. Depends on K1.6, K2.4 and K6.
+
+| # | Item | Size | Deliverable and guarantee |
+|---|---|---|---|
+| K8.1 | **Hardware-aware priority and preemption scheduler** | L | Extends `BatchExecutor` and `fdip-bridge@1`: `NodeCapabilities` in `hello` (self-reported hints) plus coordinator-measured latency and throughput, `ScheduledJob`, priority classes with aging, and checkpoint preempt and resume from event-log checkpoints with epoch fencing. Results never depend on routing. Optional cross-check on k extra nodes |
+| K8.2 | **Headless compute and thin-client display** | L | `--headless-stream`: heavy computation and the projector run on a remote host; the viewer receives authenticated, bandwidth-adaptive `fdip-stream@1` frames (key and delta `Scene` data, frames at most 256 KB) over NDJSON-over-HTTP. Viewer-only by default. The same frames can be produced from an `EventLog`, so `seek` works on recorded runs |
+
+**K8 contract details**
+- **Routing independence.** Attempt rng derives from `(baseSeed, index)` and handlers are stateless, so a resumed or re-routed attempt ends with the same `unitsHash` as an uninterrupted one. This is a conformance vector. Plugins that keep state declare `meta.stateful` and make their jobs non-preemptible.
+- **Capabilities are hints.** A node's self-reported profile is never trusted; the coordinator calibrates it, and a node that fails host revalidation is dropped for the session.
+- **Bandwidth is the real limit.** 256 KB at 60 fps is about 15 MB/s (roughly 123 Mbit/s), so the frame cap is a ceiling. The server adapts fps, delta frames, quantized coordinates and level of detail to the viewer's bitrate, and any reduced-detail frame is marked.
+- **Runtime.** The kernel is JavaScript, so a headless host needs Node or a headless Chromium. It is an optional dependency of server nodes only; the core app stays zero-dependency.
+- **Security.** Non-loopback listening is an exception to the 127.0.0.1-only rule: opt-in (`--listen`), random scoped tokens (`view` and `control`), Host and Origin checks, rate limits, and an SSH tunnel or TLS proxy recommended beyond a trusted LAN. The viewer validates every frame as untrusted data. Controls are limited to the projector's declared controls plus pause and seek.
+- *Acceptance:* interrupted-then-resumed equals uninterrupted; a stale-epoch result is discarded; a lying node is rejected by revalidation; the viewer survives malformed, oversized and out-of-order frames; the stream cannot change a Blueprint.
+
+### Phase K9 - Community exchange (v0.9.0)
+Contracts: `docs/KERNEL_CONTRACTS.md` section 17. **Separate from the classroom (K7.9).**
+
+| # | Item | Size | Deliverable and guarantee |
+|---|---|---|---|
+| K9.1 | **Community exchange (`fdip.post@1`, `fdip.index`)** | M | Git-backed or static signed JSON indexes plus links to GitHub Discussions (4.6) for sharing Blueprints, `fdip.blocks` IR, lessons and atlas entries. Read-mostly: no accounts and no uploads in the app. One-click import is `mode: 'view'`, hash-checked against the index, and runs no JavaScript. IR runs only after an explicit "Run" using the local compiler. Labelled `Community` and "signed by key", never "Verified". Subscribing to an index is a user action with a fingerprint confirmation |
+
+### Phase K10 - Builder for the world (v1.1.0 and later, candidates)
+Four additions that extend existing rows. Only the accessibility baseline is proposed for the v1.0.0 gate.
+
+| # | Item | Size | Deliverable and guarantee |
+|---|---|---|---|
+| K10.1 | **Material and stock library (`fdip.materials@1`)** | M | Extends 3.9. Data files of stock sheet and bar sizes, kerf per process, edge margins, grain-direction rules (an allowed `orientation` set) and unit systems (mm and inches). Every value cites a source (3.13 rule). Output: cut list, utilisation report and scrap map; DXF and SVG export (3.5, 3.6). Builds on K5.1 |
+| K10.2 | **Accessibility and sonification** | M | Stage 1 (proposed for the v1.0.0 gate): a text description of any `Scene` for screen readers (`aria-live`) and keyboard-navigable unit inspection. Stage 2: `fdip.sonify@1`, a declarative `Scene`-to-audio-score mapping played by the host's Web Audio, so higher-dimensional slices can be swept as pitch or time. Needs no new capability because the host does the playing. Promotes the Tier 6 "sound or art" idea |
+| K10.3 | **Reproducible research bundle (`fdip.bundle@1`)** | M | A canonical-order bundle of Blueprint(s), `fdip.blocks` IR, plugin hashes, the `MANIFEST` hash, event log, `CITATION.cff`, license and verify instructions, ready for a repository such as Zenodo to mint a DOI (the repository mints it, not us). Extends 4.12 from the project to individual results |
+| K10.4 | **Units-of-measure analysis** | M | Stage 2 of the reserved `num` dimension annotation in K7.1: static dimensional checking catches mixing metres and seconds, which matters for space-time axes (`Axis.unit` already exists) and for teaching |
+
 ## Tier 2 - Solve Mode, calibration, structure
 
 ### 2.1 Solve Mode: what do you want the engine to solve for? (L, four phases)
@@ -231,12 +289,12 @@ Both modes respect signed tolerance and clumping; the ledger records mode, free 
 | 3.6 | **DXF export** ✦ (plain-text format read by laser cutters and CNC software) | S-M | |
 | 3.7 | **Interactive HTML export** ✦: one self-contained file with the final layout and slow-motion replay, no server needed | M | Teaching, forum posts, papers |
 | 3.8 | **Keep-out zones / holes** ✦: draw regions units may not enter (bolt holes, wood knots, sheet defects) | M | **Absorbed by `Container.holes` (K1.2)** and demonstrated by K5.1; the drawing UI remains open. Essential for real nesting |
-| 3.9 | **Real-world units and product presets** ✦: millimetres/inches; coins, washers, bottle caps, pipes, rods; kerf and clearance | M | |
+| 3.9 | **Real-world units and product presets** ✦: millimetres/inches; coins, washers, bottle caps, pipes, rods; kerf and clearance | M | Extended by K10.1 (sourced material and stock library) |
 | 3.10 | **Robustness score** ✦: jitter sizes/positions by +/- x % many times and report how efficiency degrades | M | Tells engineers if a layout survives real tolerances |
 | 3.11 | **A/B compare with diff** ✦; **session autosave, undo/redo** ✦ | M | |
 | 3.12 | **Auto-Discover formulas** ✦: built-in optimiser (random search, then evolutionary) tunes a formula's constants for a given container and N; runs headless from the launcher | M-L | Possible genuinely new results |
 | 3.13 | **Gap to best-known** ✦: compare against a *sourced* reference data file (contributors extend it; no numbers from memory) | M | Makes the efficiency chart credible |
-| 3.14 | **Teaching mode** ✦: guided tour, annotated "why does efficiency jump around (sawtooth)?", classroom experiments, printable handouts | M | |
+| 3.14 | **Teaching mode** ✦: guided tour, annotated "why does efficiency jump around (sawtooth)?", classroom experiments, printable handouts | M | Authoring and playback delivered by K7.9; the guided-tour content ships as built-in lessons |
 | 3.15 | `workstation_mode.js`: Steam Deck vs ultrawide defaults; hotkeys (Space run/pause, Esc close, 1-9 inspect attempt) plus **gamepad navigation, colour-blind-safe palettes, large-text mode, shipped Steam Input profile** ✦ | M | |
 | 3.16 | **`docs/PLUGIN_AUTHORING.md`** ✦: API reference + skeleton + sandbox rules + copy-paste prompt so anyone can use any AI assistant to write a valid plugin | S | The examples part is **absorbed by Phase K5**; the RF guard-band preset stays a Tier 6 domain pack |
 | 3.17 | **ABSORBED by K2.1** - `schemaVersion` in stored/exported blueprints; reproducibility stamp (engine version + all parameters) in every export ✦ | S | Delivered through the Blueprint `recipe` and `stamp` |
@@ -285,13 +343,13 @@ Both modes respect signed tolerance and clumping; the ledger records mode, free 
 
 | # | Item | Size | Notes |
 |---|---|---|---|
-| 4.6 | **Community forum.** Community-run and community-moderated, with a separate **Security Reviewer** group (not the same as forum moderators). Start on **GitHub Discussions** (free, searchable, roles map to moderators and reviewers) and move to a dedicated forum if the community outgrows it | S to start | Maintainer's design; hosting choice can change later |
+| 4.6 | **Community forum.** Community-run and community-moderated, with a separate **Security Reviewer** group (not the same as forum moderators). Start on **GitHub Discussions** (free, searchable, roles map to moderators and reviewers) and move to a dedicated forum if the community outgrows it | S to start | Maintainer's design; hosting choice can change later. K9.1 adds a structured exchange of signed bundles and stays separate from the classroom (K7.9) |
 | 4.7 | **Reviewer program and policy**: how reviewers are chosen, the checklist, conflict-of-interest rule, appeals, response times; published as `docs/SECURITY_REVIEW.md` | S-M | The process matters as much as the code |
 | 4.8 | **Verification pipeline in CI** (steps 2-3 above, automated report attached to each submission) | L | Builds on 4.1-4.2; consumes K4's `VerificationReport` |
 | 4.9 | **Hub client in the launcher**: browse and search `catalog.json` (static file, hashes, tags, badges, previews), offline snapshot for Steam Deck, install = download -> hash must match -> preview -> confirm -> install -> hot-reload, keep the last 3 versions with one-click rollback ✦, revocation check | L | Builds on 4.8; the catalog is signed with the catalog key (K4.5) |
 | 4.10 | **Formula packs** ✦ (JSON data, run through 4.3), the safest thing for non-coders to share; same review path, lighter | M | |
 | 4.11 | **Challenges** ✦ ranked by verified recipes | S | Needs 4.4 and Solve Mode |
-| 4.12 | **Repo hygiene** ✦: `CITATION.cff` + Zenodo DOI, code of conduct, issue/PR templates, `CODEOWNERS`, `good first issue` labels | S each | Cheap; makes the repo look and feel maintained |
+| 4.12 | **Repo hygiene** ✦: `CITATION.cff` + Zenodo DOI, code of conduct, issue/PR templates, `CODEOWNERS`, `good first issue` labels | S each | Cheap; makes the repo look and feel maintained. Per-result bundles with DOI-ready metadata are K10.3 |
 | 4.13 | Translations (JSON string tables) ✦ | M | Contribution without writing code |
 
 **Honest limits.** No review can prove a plugin harmless: harmful behaviour can be hidden or delayed. That is why the design layers defences (static scan, behaviour in a disposable VM, two human reviewers, hash pinning, permission previews, revocation, Safe Mode, rollback) instead of trusting any single check.
@@ -314,7 +372,7 @@ All ✦ unless noted.
 - **Learn the formula:** given a target density map or hand-drawn arrangement, search for a formula that reproduces it.
 - **Domain packs:** RF array guard bands, solar-field spacing, orchard layouts, scrap-sheet nesting; each a formula pack plus presets plus a short guide (these domains came from Zeflrur's original use-case list).
 - **Physical test loop:** export to DXF/SVG, cut or print it, photograph it, import the photo and compare to the prediction.
-- **Packings as sound or art:** a hook for outreach and education.
+- **Packings as sound or art:** a hook for outreach and education. Accessibility and sonification are promoted to K10.2.
 
 ## Licensing & policy (AGPL-3.0-or-later)
 
@@ -328,6 +386,34 @@ Decided by the maintainer in 0.2.2: the code is under the **GNU AGPL v3.0 or lat
 | L.4 | **Source-offer visibility** ✦: the About dialog (1.6) links to the source; keep that link (and the `TRADEMARK.md` link) when anyone deploys a modified version as a network service | |
 | L.5 | **`LICENSE` file**: use the official AGPL-3.0 text from gnu.org. It is intentionally not included in release zips from this project's assistants | Maintainer's copy is authoritative |
 
+## Release gate: v1.0.0
+
+v1.0.0 is the point where the `schemaVersion: 1` contracts become a promise. It ships only when every **Required** row below is verified. This triage is a proposal for you to edit: a 1.0 that needs every roadmap item is not realistic, so the rows say what blocks the release, what may ship labelled *Beta*, and what waits.
+
+| Area | Criterion | How it is checked |
+|---|---|---|
+| Contracts | Every schema in `docs/KERNEL_CONTRACTS.md` is `schemaVersion: 1` with no `[P]` tags left, section 13 is empty, and `docs/schemas/*.schema.json` is generated from it | A script fails on any remaining `[P]` or open parameter |
+| Compatibility | Blueprints exported by v0.4.x to v0.9.x import and `verify` in 1.0; the legacy 0.3.1 plugin API shims are frozen and listed | Golden fixtures in `tests/fixtures/` |
+| Conformance | `tests/conformance/` passes 100 percent for `InlineExecutor`, the reference bridge endpoints and the stream viewer; the alien-plugin suite, fuzz corpora and determinism probes are clean on Chromium and Firefox | CI, plus the recorded results |
+| Security | K4.0 to K4.5 stage 2 complete; spike results recorded; no known open high-severity issue; recommended: one independent review of the K4.1 runner and the K6.1 broker | Spike reports, issue tracker, review notes |
+| Release pipeline | Two clean builds give an identical `manifestHash`; the `MANIFEST` is Ed25519-signed; `tools/verify_build.py` verifies a download; an unmodified official build shows **PlayCED — an FDIP Engine** with the Verified badge, and every other state downgrades as specified | Release checklist; K4.5 tests |
+| Legal files | `LICENSE` (official AGPL-3.0 text) and `TRADEMARK.md` ship in the release. *Proposed change:* from 1.0 the signed `MANIFEST` includes both with `role: 'legal'` (the earlier decision excluded `LICENSE` because the maintainer owns it) | Release check against the official text hash |
+| Hub | The hub (4.9) opens only after 4.7 (reviewer policy) and 4.8 (the pipeline), tested end to end on the seeded hostile-plugin corpus from K4.4 | K4.4 corpus |
+| Documentation | User guide, teacher guide (K7.9), developer guides (`docs/PLUGIN_AUTHORING.md`, `API_SURFACE.md`), security notes, updated `README.md` and `CHANGELOG.md` | Documentation test (`TestDocs`) plus a read-through |
+| Accessibility | *Proposed:* K10.2 stage 1 (text description of any `Scene` and keyboard inspection) | Manual checklist |
+| Performance | Reference timings are measured on the Steam Deck baseline and recorded in the release notes. Budgets are set from those measurements, not guessed | Benchmark script |
+| Versioning | Semantic versioning; additive-only schema changes until 2.0; deprecations announced two minor releases ahead | `CHANGELOG.md` rule, tested by the golden fixtures |
+
+**Triage (proposal)**
+
+| Class | Items |
+|---|---|
+| **Required** | Tier 1 (1.3 and 1.4 still open), Phases K1 to K5, K4.0 to K4.5 (stage 2), K6.1 to K6.4, K7.1 to K7.6 and K7.9, 2.1 (Solve Mode A and B), 2.2 (the R_theo estimate is a known inaccuracy), 3.16, 4.1 to 4.5, 4.7 to 4.9, 4.12, 5.2, L.1 to L.4 decided, `TRADEMARK.md` |
+| **Beta-allowed** | K7.7, K7.8, K8.1, K8.2, K9.1, 4.6 (community setup, not code), K10.2 stage 1 |
+| **After 1.0** | K6.5, K10.1, K10.2 stage 2, K10.3, K10.4, the other Tier 3 and Tier 5 items, Tier 6 |
+
+*(note)* K8 and K7.7 to K7.8 are the heaviest new scope. If a Beta label is not acceptable for them, 1.0 moves; it should not ship them half-tested.
+
 ## Recommended order
 1. **v0.4.0: Phase K1 (K1.1-K1.3, K1.6, K1.7, the K1.8 doc and JSON Schemas, the K1.9 spec and vectors), feature work paused.** Start by recording the 0.3.1 golden facts; verified by `tests/test_kernel_contract.py`; then K1.4-K1.5. Run spike K4.1-S0 early, in parallel, because it can reshape K4.
 2. **v0.4.5: Phase K2** (K2.1 and K2.2 first, then K2.4, K2.5, and K2.3 last) together with **K4.5 stage 1** (unsigned `BuildIdentity`, `stamp.build`).
@@ -336,7 +422,10 @@ Decided by the maintainer in 0.2.2: the code is under the **GNU AGPL v3.0 or lat
 5. **4.12 and 4.5** (repo hygiene, "Report a problem"), **L.1-L.3** decisions (L.3 now has a decided direction), **4.6** forum on GitHub Discussions (independent of the kernel). Run **spike K-P0** (signature format) before stage 2 of K4.5.
 6. **v0.6.0: K4.0-K4.4 and K4.5 stage 2** (signing, tier gating, signed catalog), then **4.3-4.4**, **4.7**, **4.8**, **4.9** hub, **4.10** formula packs.
 7. **v0.7.0: Phase K6** (K6.1 broker first, then K6.2 and K6.3, then K6.4; K6.5 only if wanted).
-8. 2.2 calibrator, 2.3 inspector, then Tiers 3, 5 and 6 as interest dictates.
+8. **v0.8.0: Phase K7** (run spike K7-S0 first; then K7.1 and K7.2, K7.3, K7.5, K7.4, K7.6; then K7.7 and K7.8; K7.9 last).
+9. **v0.9.0: Phase K8** (K8.1 then K8.2; confirm the headless JS runtime first) and **Phase K9** (K9.1, separate from the classroom).
+10. **v1.0.0: the release gate** above. Everything not marked Required either ships as Beta or waits.
+11. **After 1.0:** Phase K10, then 2.3, the rest of Tiers 3 and 5, and Tier 6 as interest dictates.
 
 ## Working method
 - One feature per session. Provide the plugin(s), the current `fdip_host.py`, this file and `HANDOFF_PASSOFF.md`.
@@ -346,3 +435,4 @@ Decided by the maintainer in 0.2.2: the code is under the **GNU AGPL v3.0 or lat
 - **Spike before build:** anything that depends on browser security behaviour (K4.1) is proven in a throwaway spike across the target browsers before it is written into a plugin API.
 - **Provenance is host-derived:** badges, build names and trust labels come from `BuildIdentity` and catalog data, never from plugin or blueprint text.
 - **Back ends are untrusted:** anything returned by an executor, bridge endpoint or annealer is revalidated and recomputed by the host before it is believed.
+- **Phases ship only when the previous phase's checks pass.** K7 compiles to K1 to K4, and K8 needs K6, so none of them can be built early.
