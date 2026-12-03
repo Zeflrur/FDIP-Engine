@@ -49,7 +49,7 @@ The roadmap and frozen design contracts are public: see [ROADMAP.md](ROADMAP.md)
 
 <div align="center">
 
-| Slow-Motion |
+| Slow-Motion Replay|
 |:---:|
 | ![Slow-motion replay placing units one by one inside a hexagon](docs/images/replay.gif) |
 
